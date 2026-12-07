@@ -372,7 +372,8 @@ public final class Vesuvio extends JavaPlugin {
         // Schedulers: Lava Wave Execution
         if (configManager.isWavePunishmentEnabled()) {
             long waveTicks = configManager.getWaveIntervalMinutes() * 60L * 20L;
-            Bukkit.getScheduler().runTaskTimer(this, waveManager::executeWave, waveTicks, waveTicks);
+            // Async: executeWave reads the durable queue first, and that SQLite read must not run on the tick thread.
+            Bukkit.getScheduler().runTaskTimerAsynchronously(this, waveManager::executeWave, waveTicks, waveTicks);
         }
 
         // Schedulers: Passive VL Decay

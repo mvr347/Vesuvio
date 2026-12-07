@@ -70,7 +70,13 @@ public final class PunishmentService {
                 }
                 if ("ban".equalsIgnoreCase(rule.action()) && config.isWavePunishmentEnabled() && waveManager != null) {
                     if (!waveManager.isQueued(player.getUniqueId())) {
-                        waveManager.queuePunishment(player.getUniqueId(), player.getName(), formatted, "Волна наказаний: использование читов");
+                        try {
+                            waveManager.queuePunishment(player.getUniqueId(), player.getName(), formatted, "Волна наказаний: использование читов");
+                        } catch (IllegalStateException full) {
+                            // A full or unwritable queue must not escape into the flag pipeline (netty/virtual thread);
+                            // the player stays flagged and is retried on the next punishment tick.
+                            java.util.logging.Logger.getLogger("Vesuvio-Wave").warning("Не удалось поставить " + player.getName() + " в волну: " + full.getMessage());
+                        }
                     }
                     return;
                 }

@@ -102,49 +102,85 @@ public final class PunishmentWaveManager implements org.bukkit.event.Listener {
         try {toExecute=store.list().stream().filter(e->e.state().equals("QUEUED")).toList();}
         catch(java.sql.SQLException error){throw new IllegalStateException(error);}
         // The queue stays durable until the action is actually accepted on the server thread.
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (!config.runtime().acceptsAction(actionEpoch)) return;
-            int executed=0;
-            for(var entry:toExecute) {
-                if(!config.runtime().acceptsAction(actionEpoch))break;
-                try {
-                    if(!store.transition(entry.event(),"QUEUED","APPLYING"))continue;
-                    // Read current values after the CAS: staff may have edited a queued entry.
-                    var current=store.find(entry.event()).orElseThrow();
-                    var admin=Bukkit.getPluginManager().getPlugin("LoveWebAdmin");
-                    boolean applied;
-                    if(admin!=null&&admin.isEnabled()) {
-                        var moderation=admin.getClass().getMethod("getModerationService").invoke(admin);
-                        applied=Boolean.TRUE.equals(moderation.getClass().getMethod("applyAnticheatWave",String.class,String.class,String.class,long.class).invoke(moderation,current.event(),current.name(),current.reason(),current.duration()));
-                    } else {
-                        applied=!current.command().isBlank()&&Bukkit.dispatchCommand(Bukkit.getConsoleSender(),current.command());
-                    }
-                    store.transition(current.event(),"APPLYING",applied?"APPLIED":"REVIEW");
-                    if(applied) {
-                        executed++;
-                        databaseManager.logPunishmentAsync(new net.lovelace.vesuvio.storage.PunishmentRecord(UUID.fromString(current.uuid()),current.name(),"WAVE_BAN",current.reason(),System.currentTimeMillis()));
-                    }
-                } catch(Exception error) {
-                    try {store.transition(entry.event(),"APPLYING","REVIEW");}catch(java.sql.SQLException ignored){}
-                    LOGGER.log(java.util.logging.Level.WARNING,"Наказание волны требует проверки: "+entry.event(),error);
-                }
-            }
-            try {refresh();}catch(java.sql.SQLException error){LOGGER.warning("Не обновлена очередь волны");}
-
-            if (config.isWaveBroadcastEnabled() && executed > 0) {
-                String announcement = String.format(Locale.US,
-                        "<newline><gradient:#ff4500:#ff8c00><b>🌋 [Vesuvio] Волна банов Lava Wave изверглась!</b></gradient><newline>"
-                        + "<gray>Массовая зачистка античита заблокировала <red><b>%d</b></red> нарушителей. Играйте честно!</gray><newline>",
-                        executed);
-                // Staff only: the public text told every player how many were banned and when, which only helps cheaters time their next wave.
-                Bukkit.broadcast(mm.deserialize(announcement), "vesuvio.alerts");
-            }
-        });
+        // SQLite runs with synchronous=FULL (an fsync per write), so every store call of the wave
+        // loop stays off the tick thread; only the actual ban/command is handed back to it.
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> runWave(toExecute, actionEpoch));
 
         return toExecute.size();
     }
+
+    /** Result of one entry hitting the server thread. */
+    private enum Outcome { APPLIED, NOT_APPLIED, REJECTED }
+
+    private void runWave(List<WaveStore.Entry> toExecute, long actionEpoch) {
+        int executed=0;
+        for(var entry:toExecute) {
+            if(!config.runtime().acceptsAction(actionEpoch))break;
+            try {
+                if(!store.transition(entry.event(),"QUEUED","APPLYING"))continue;
+                // Read current values after the CAS: staff may have edited a queued entry.
+                var current=store.find(entry.event()).orElseThrow();
+                Outcome outcome=applyOnServerThread(current,actionEpoch);
+                if(outcome==Outcome.REJECTED) {
+                    // Punishments were switched off between the check above and the tick: the entry was never
+                    // applied, so it goes back to the durable queue instead of landing in staff review.
+                    store.transition(current.event(),"APPLYING","QUEUED");
+                    break;
+                }
+                boolean applied=outcome==Outcome.APPLIED;
+                store.transition(current.event(),"APPLYING",applied?"APPLIED":"REVIEW");
+                if(applied) {
+                    executed++;
+                    databaseManager.logPunishmentAsync(new net.lovelace.vesuvio.storage.PunishmentRecord(UUID.fromString(current.uuid()),current.name(),"WAVE_BAN",current.reason(),System.currentTimeMillis()));
+                }
+            } catch(Exception error) {
+                try {store.transition(entry.event(),"APPLYING","REVIEW");}catch(java.sql.SQLException ignored){}
+                LOGGER.log(java.util.logging.Level.WARNING,"Наказание волны требует проверки: "+entry.event(),error);
+            }
+        }
+        try {refresh();}catch(java.sql.SQLException error){LOGGER.warning("Не обновлена очередь волны");}
+
+        if (config.isWaveBroadcastEnabled() && executed > 0 && plugin.isEnabled()) {
+            String announcement = String.format(Locale.US,
+                    "<newline><gradient:#ff4500:#ff8c00><b>🌋 [Vesuvio] Волна банов Lava Wave изверглась!</b></gradient><newline>"
+                    + "<gray>Массовая зачистка античита заблокировала <red><b>%d</b></red> нарушителей. Играйте честно!</gray><newline>",
+                    executed);
+            // Staff only: the public text told every player how many were banned and when, which only helps cheaters time their next wave.
+            Bukkit.getScheduler().runTask(plugin, () -> Bukkit.broadcast(mm.deserialize(announcement), "vesuvio.alerts"));
+        }
+    }
+
+    /** Runs the ban on the server thread and waits for it on the (async) wave thread. */
+    private Outcome applyOnServerThread(WaveStore.Entry current,long actionEpoch) throws Exception {
+        var future=Bukkit.getScheduler().callSyncMethod(plugin,()->{
+            // Re-checked on the tick thread: the epoch may have moved while this entry waited for its tick.
+            if(!config.runtime().acceptsAction(actionEpoch))return Outcome.REJECTED;
+            var admin=Bukkit.getPluginManager().getPlugin("LoveWebAdmin");
+            boolean applied;
+            if(admin!=null&&admin.isEnabled()) {
+                var moderation=admin.getClass().getMethod("getModerationService").invoke(admin);
+                applied=Boolean.TRUE.equals(moderation.getClass().getMethod("applyAnticheatWave",String.class,String.class,String.class,long.class).invoke(moderation,current.event(),current.name(),current.reason(),current.duration()));
+            } else {
+                applied=!current.command().isBlank()&&Bukkit.dispatchCommand(Bukkit.getConsoleSender(),current.command());
+            }
+            return applied?Outcome.APPLIED:Outcome.NOT_APPLIED;
+        });
+        try {
+            return future.get(60,java.util.concurrent.TimeUnit.SECONDS);
+        } catch(java.util.concurrent.TimeoutException timeout) {
+            // A stalled or disabled server must not park this thread forever. If the task never started it is
+            // withdrawn and the entry stays queued; if it is already running its outcome is read once more.
+            if(future.cancel(false))return Outcome.REJECTED;
+            return future.get(5,java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
+
+    /** Rebuilds the in-memory queue from the store without ever exposing it as empty to concurrent readers. */
     private synchronized void refresh()throws java.sql.SQLException {
-        queue.clear();for(var e:store.list())if(e.state().equals("QUEUED"))queue.put(UUID.fromString(e.uuid()),new QueuedPunishment(UUID.fromString(e.uuid()),e.name(),e.command(),e.reason(),e.created()));
+        Map<UUID,QueuedPunishment> fresh=new HashMap<>();
+        for(var e:store.list())if(e.state().equals("QUEUED"))fresh.put(UUID.fromString(e.uuid()),new QueuedPunishment(UUID.fromString(e.uuid()),e.name(),e.command(),e.reason(),e.created()));
+        queue.keySet().retainAll(fresh.keySet());
+        queue.putAll(fresh);
     }
     public List<WaveStore.Entry> panelQueue() {try{return store.list();}catch(java.sql.SQLException error){throw new IllegalStateException(error);}}
     public synchronized boolean edit(String event,String reason,long duration) {try{boolean changed=store.edit(event,reason,duration);refresh();return changed;}catch(java.sql.SQLException error){throw new IllegalStateException(error);}}
