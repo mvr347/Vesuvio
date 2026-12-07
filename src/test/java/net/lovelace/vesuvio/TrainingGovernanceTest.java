@@ -35,6 +35,27 @@ class TrainingGovernanceTest {
   }
 
   @Test
+  void totalRecordCapHoldsWithCachedCountAndAfterRestart() {
+    var file = folder.resolve("cap.sqlite");
+    var limits = new TrainingGovernance.Limits(50, 15000, 100);
+    try (var ledger = new TrainingGovernance(file, limits)) {
+      for (int i = 0; i < 60; i++) {
+        player = UUID.randomUUID();
+        assertTrue(ledger.record(sample(0, DatasetManager.LabelSource.BAN, "s", "26.3")), "row " + i);
+      }
+    }
+    // A fresh instance has no cached total: it must reload it from the table, not start from zero.
+    try (var ledger = new TrainingGovernance(file, limits)) {
+      for (int i = 60; i < 100; i++) {
+        player = UUID.randomUUID();
+        assertTrue(ledger.record(sample(0, DatasetManager.LabelSource.BAN, "s", "26.3")), "row " + i);
+      }
+      player = UUID.randomUUID();
+      assertFalse(ledger.record(sample(0, DatasetManager.LabelSource.BAN, "s", "26.3")));
+    }
+  }
+
+  @Test
   void automaticLabelsStayQuarantinedAcrossRestart() {
     var file = folder.resolve("labels.sqlite");
     try (var ledger = new TrainingGovernance(file, TrainingGovernance.Limits.defaults())) {
