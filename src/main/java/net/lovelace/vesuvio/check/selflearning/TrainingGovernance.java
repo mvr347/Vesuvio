@@ -33,6 +33,11 @@ public final class TrainingGovernance implements AutoCloseable {
 
   private final Connection connection;
   private final Limits limits;
+  /**
+   * Cached size of training_windows (-1 = not loaded). Rows are only ever inserted, so a full COUNT(*) per recorded sample was an
+   * O(rows) scan under the instance lock; the per-player count still uses the (uuid,domain,day) index. Guarded by {@code this}.
+   */
+  private long totalRows = -1;
 
   public TrainingGovernance(Path file, Limits limits) {
     this.limits = limits;
@@ -97,21 +102,26 @@ public final class TrainingGovernance implements AutoCloseable {
     try {
       try (var q =
           connection.prepareStatement(
-              "SELECT (SELECT COUNT(*) FROM training_windows),COUNT(*) FROM training_windows WHERE"
-                  + " uuid=? AND domain=? AND day=?")) {
+              "SELECT COUNT(*) FROM training_windows WHERE uuid=? AND domain=? AND day=?")) {
         q.setString(1, sample.playerUuid().toString());
         q.setString(2, sample.domain());
         q.setLong(3, day);
         try (var r = q.executeQuery()) {
-          if (r.next()
-              && (r.getInt(1) >= limits.maxRecords() || r.getInt(2) >= limits.perPlayerDomainDay()))
-            return false;
+          if (r.next() && r.getInt(1) >= limits.perPlayerDomainDay()) return false;
         }
       }
+      if (totalRows < 0) {
+        try (var c = connection.createStatement();
+            var r = c.executeQuery("SELECT COUNT(*) FROM training_windows")) {
+          r.next();
+          totalRows = r.getLong(1);
+        }
+      }
+      if (totalRows >= limits.maxRecords()) return false;
       // Even a packet trap stays reviewable. Only an explicit employee label is admitted directly.
       boolean approved =
           sample.source() == DatasetManager.LabelSource.STAFF && !blank(sample.reviewer());
-      return transaction(
+      boolean stored = transaction(
           () -> {
             try (var q =
                 connection.prepareStatement(
@@ -147,7 +157,10 @@ public final class TrainingGovernance implements AutoCloseable {
               return inserted;
             }
           });
+      if (stored) totalRows++;
+      return stored;
     } catch (SQLException e) {
+      totalRows = -1; // unknown after a failed write: reload on the next sample
       throw new IllegalStateException("Не удалось сохранить образец", e);
     }
   }

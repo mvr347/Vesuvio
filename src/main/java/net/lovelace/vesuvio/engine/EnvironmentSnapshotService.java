@@ -153,24 +153,26 @@ public final class EnvironmentSnapshotService implements org.bukkit.event.Listen
 
     @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockExplode(org.bukkit.event.block.BlockExplodeEvent event) {
-        for (org.bukkit.block.Block b : event.blockList()) invalidateNear(b);
+        invalidateNear(event.blockList());
     }
 
     @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplode(org.bukkit.event.entity.EntityExplodeEvent event) {
-        for (org.bukkit.block.Block b : event.blockList()) invalidateNear(b);
+        invalidateNear(event.blockList());
     }
 
     @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
     public void onPistonExtend(org.bukkit.event.block.BlockPistonExtendEvent event) {
         invalidateNear(event.getBlock());
-        for (org.bukkit.block.Block b : event.getBlocks()) invalidateNear(b.getRelative(event.getDirection()));
+        java.util.List<org.bukkit.block.Block> moved = new java.util.ArrayList<>(event.getBlocks().size());
+        for (org.bukkit.block.Block b : event.getBlocks()) moved.add(b.getRelative(event.getDirection()));
+        invalidateNear(moved);
     }
 
     @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
     public void onPistonRetract(org.bukkit.event.block.BlockPistonRetractEvent event) {
         invalidateNear(event.getBlock());
-        for (org.bukkit.block.Block b : event.getBlocks()) invalidateNear(b);
+        invalidateNear(event.getBlocks());
     }
 
     @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
@@ -193,6 +195,56 @@ public final class EnvironmentSnapshotService implements org.bukkit.event.Listen
         invalidateNear(event.getBlock());
     }
 
+    /**
+     * Same effect as calling {@link #invalidateNear(org.bukkit.block.Block)} per block, but one pass over the cached players: a
+     * cache is first rejected against the bounding box of the whole batch (exact, the per-block test is a subset of it), so an
+     * explosion of hundreds of blocks no longer costs blocks x players full scans.
+     */
+    private void invalidateNear(java.util.List<org.bukkit.block.Block> blocks) {
+        if (blocks.isEmpty()) return;
+        if (blocks.size() == 1) {
+            invalidateNear(blocks.get(0));
+            return;
+        }
+        java.util.UUID world = blocks.get(0).getWorld().getUID();
+        int n = blocks.size();
+        int[] xs = new int[n], ys = new int[n], zs = new int[n];
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (int i = 0; i < n; i++) {
+            org.bukkit.block.Block b = blocks.get(i);
+            xs[i] = b.getX();
+            ys[i] = b.getY();
+            zs[i] = b.getZ();
+            minX = Math.min(minX, xs[i]); maxX = Math.max(maxX, xs[i]);
+            minY = Math.min(minY, ys[i]); maxY = Math.max(maxY, ys[i]);
+            minZ = Math.min(minZ, zs[i]); maxZ = Math.max(maxZ, zs[i]);
+        }
+        final int bx0 = minX - 2, bx1 = maxX + 2, by0 = minY - 3, by1 = maxY + 3, bz0 = minZ - 2, bz1 = maxZ + 2;
+        blockCaches.entrySet().removeIf(entry -> {
+            BlockCache c = entry.getValue();
+            if (!c.worldUid.equals(world)
+                    || c.blockX < bx0 || c.blockX > bx1 || c.blockY < by0 || c.blockY > by1 || c.blockZ < bz0 || c.blockZ > bz1) {
+                return false;
+            }
+            boolean near = false;
+            for (int i = 0; i < n && !near; i++) {
+                near = Math.abs(c.blockX - xs[i]) <= 2 && Math.abs(c.blockY - ys[i]) <= 3 && Math.abs(c.blockZ - zs[i]) <= 2;
+            }
+            if (near) markEvicted(entry.getKey());
+            return near;
+        });
+    }
+
+    private void markEvicted(UUID id) {
+        UserData data = userDataManager.get(id);
+        if (data != null) {
+            data.markNearbyBlockChange(System.currentTimeMillis());
+            data.setEnvironment(EnvironmentSnapshot.EMPTY);
+            // Client-world geometry changes only through outgoing block packets and Pong.
+        }
+    }
+
     private void invalidateNear(org.bukkit.block.Block block) {
         // The world mutation completes after the event. Evict now, then capture fresh shapes
         // next tick instead of reusing up to half a second of pre-mining terrain.
@@ -202,14 +254,7 @@ public final class EnvironmentSnapshotService implements org.bukkit.event.Listen
                     && Math.abs(cache.blockX - block.getX()) <= 2
                     && Math.abs(cache.blockY - block.getY()) <= 3
                     && Math.abs(cache.blockZ - block.getZ()) <= 2;
-            if (near) {
-                UserData data = userDataManager.get(entry.getKey());
-                if (data != null) {
-                    data.markNearbyBlockChange(System.currentTimeMillis());
-                    data.setEnvironment(EnvironmentSnapshot.EMPTY);
-                    // Client-world geometry changes only through outgoing block packets and Pong.
-                }
-            }
+            if (near) markEvicted(entry.getKey());
             return near;
         });
     }
