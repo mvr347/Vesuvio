@@ -85,15 +85,28 @@ public final class LagCompensator {
         // checks can all run this on different virtual threads for the same player) can't race
         // on the EMA baseline.
         pingHistory.compute(player.getUniqueId(), (uuid, last) -> {
-            double ema = pingSample;
-            if (last != null) {
-                double deviation = Math.abs(pingSample - last.emaPing());
-                if (pingSample > 350 || deviation > config.getMaxPingSpikeMs()) {
-                    spike.set(true);
-                }
-                ema = last.emaPing() + 0.25 * (pingSample - last.emaPing());
+            long nowMs = System.currentTimeMillis();
+            if (last == null) {
+                return new PingRecord((int) Math.round(pingSample), nowMs, pingSample, pingSample, 0L);
             }
-            return new PingRecord((int) Math.round(pingSample), System.currentTimeMillis(), ema);
+            // The same RTT read again is not a new sample: this method runs on every packet, so updating the baseline per
+            // call would let it chase one value within a handful of packets.
+            if (pingSample == last.lastSample()) {
+                if (nowMs < last.spikeUntilMillis()) spike.set(true);
+                return last;
+            }
+            long until = last.spikeUntilMillis();
+            // A spike is a fresh jump over this player's own baseline. Sustained high latency is not one: the client can
+            // raise its transaction RTT at will by holding pongs, so an absolute ceiling (the old "> 350 ms") handed out
+            // permanent leniency. A granted window lasts spike-cooldown-ms and the next one opens no sooner than that
+            // long after it, so a sawtooth of held pongs cannot keep the leniency on.
+            long windowMs = config.getSpikeCooldownMs();
+            if (pingSample - last.emaPing() > config.getMaxPingSpikeMs() && nowMs >= until + windowMs) {
+                until = nowMs + windowMs;
+            }
+            if (nowMs < until) spike.set(true);
+            double ema = last.emaPing() + 0.25 * (pingSample - last.emaPing());
+            return new PingRecord((int) Math.round(pingSample), nowMs, ema, pingSample, until);
         });
 
         return spike.get();

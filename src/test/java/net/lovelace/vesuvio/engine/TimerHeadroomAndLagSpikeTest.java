@@ -162,4 +162,95 @@ class TimerHeadroomAndLagSpikeTest {
         assertTrue(compensator.isNetworkSpike(player),
                 "Single-sample 200 ms ping jump must register as a network spike");
     }
+
+    private static LagCompensator compensatorFor(AtomicLong now, TransactionManager transactions, YamlConfiguration yaml) {
+        Plugin plugin = (Plugin) Proxy.newProxyInstance(
+                TimerHeadroomAndLagSpikeTest.class.getClassLoader(),
+                new Class<?>[]{Plugin.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getConfig" -> yaml;
+                    case "saveDefaultConfig", "reloadConfig" -> null;
+                    default -> 0;
+                });
+        return new LagCompensator(new ConfigManager(plugin), transactions);
+    }
+
+    private static Player playerOf(UUID id) {
+        return (Player) Proxy.newProxyInstance(
+                TimerHeadroomAndLagSpikeTest.class.getClassLoader(),
+                new Class<?>[]{Player.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getUniqueId" -> id;
+                    case "getPing" -> 30;
+                    default -> null;
+                });
+    }
+
+    private static void sample(AtomicLong now, TransactionManager transactions, UUID id, long rttMs) {
+        int tx = transactions.begin(id);
+        now.addAndGet(rttMs * MS);
+        transactions.onResponse(id, tx);
+    }
+
+    @Test
+    void sustainedHighLatencyIsNotASpike() {
+        AtomicLong now = new AtomicLong(10_000 * MS);
+        TransactionManager transactions = new TransactionManager(now::get);
+        UUID id = UUID.randomUUID();
+        LagCompensator compensator = compensatorFor(now, transactions, new YamlConfiguration());
+        Player player = playerOf(id);
+
+        // A client holding every pong for ~400 ms: the baseline converges and it must NOT stay "spiking" forever.
+        // Wall-clock based window: first the one genuine jump is granted, then it expires and is not re-granted.
+        sample(now, transactions, id, 400);
+        compensator.isNetworkSpike(player);
+        for (int i = 0; i < 12; i++) {
+            sample(now, transactions, id, 400 + (i % 2));
+            compensator.isNetworkSpike(player);
+        }
+        long windowEnd = System.currentTimeMillis() + 2500L;
+        while (System.currentTimeMillis() < windowEnd) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        sample(now, transactions, id, 401);
+        assertFalse(compensator.isNetworkSpike(player), "sustained 400 ms RTT must not keep the spike allowance on");
+    }
+
+    @Test
+    void fallingLatencyIsNeverASpike() {
+        AtomicLong now = new AtomicLong(10_000 * MS);
+        TransactionManager transactions = new TransactionManager(now::get);
+        UUID id = UUID.randomUUID();
+        LagCompensator compensator = compensatorFor(now, transactions, new YamlConfiguration());
+        Player player = playerOf(id);
+
+        for (int i = 0; i < 10; i++) {
+            sample(now, transactions, id, 250 + i % 2);
+            compensator.isNetworkSpike(player);
+        }
+        long windowEnd = System.currentTimeMillis() + 2500L;
+        while (System.currentTimeMillis() < windowEnd) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        sample(now, transactions, id, 60);
+        assertFalse(compensator.isNetworkSpike(player), "a drop from 250 to 60 ms is not a spike");
+    }
+
+    @Test
+    void rereadingTheSameSampleDoesNotMoveTheBaseline() {
+        AtomicLong now = new AtomicLong(10_000 * MS);
+        TransactionManager transactions = new TransactionManager(now::get);
+        UUID id = UUID.randomUUID();
+        LagCompensator compensator = compensatorFor(now, transactions, new YamlConfiguration());
+        Player player = playerOf(id);
+
+        for (int i = 0; i < 6; i++) {
+            sample(now, transactions, id, 30 + i % 2);
+            assertFalse(compensator.isNetworkSpike(player));
+        }
+        sample(now, transactions, id, 300);
+        assertTrue(compensator.isNetworkSpike(player));
+        // Hundreds of packets re-reading the same RTT must not make the player look "settled" and silently end the window early.
+        for (int i = 0; i < 500; i++) assertTrue(compensator.isNetworkSpike(player));
+    }
 }

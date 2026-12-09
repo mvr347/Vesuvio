@@ -425,6 +425,10 @@ public final class ConfigManager {
         return config.getDouble("mechanics.lag-compensation.min-tps", 18.0);
     }
 
+    public long getSpikeCooldownMs() {
+        return config.getLong("mechanics.lag-compensation.spike-cooldown-ms", 2000L);
+    }
+
     public int getMaxPingSpikeMs() {
         return config.getInt("mechanics.lag-compensation.max-ping-spike-ms", 120);
     }

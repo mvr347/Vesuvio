@@ -7,4 +7,4 @@ package net.lovelace.vesuvio.engine;
  *
  * Author: Lovelace
  */
-public record PingRecord(int ping, long timestamp, double emaPing) {}
+public record PingRecord(int ping, long timestamp, double emaPing, double lastSample, long spikeUntilMillis) {}
