@@ -4,6 +4,7 @@ import net.lovelace.vesuvio.check.CheckResult;
 import net.lovelace.vesuvio.config.ConfigManager;
 import net.lovelace.vesuvio.data.DecayingEvidence;
 import net.lovelace.vesuvio.data.UserData;
+import net.lovelace.vesuvio.engine.EnvironmentSnapshotService;
 import net.lovelace.vesuvio.engine.HitboxHistoryTracker;
 import net.lovelace.vesuvio.engine.TransactionManager;
 import net.lovelace.vesuvio.feature.AimFeatureExtractor;
@@ -203,9 +204,7 @@ public final class KillauraAngleCheck {
                 // EnvironmentSnapshotService#isGenuinelySolid for the concrete Phase/GhostHand false
                 // positive this same mismatch produced against a player simply chopping a mangrove
                 // tree. Combat through the same root clutter would misfire on the identical mismatch.
-                Material bType = b.getType();
-                boolean mangroveRoots = bType == Material.MANGROVE_ROOTS || bType == Material.MUDDY_MANGROVE_ROOTS;
-                if (!mangroveRoots && !b.isPassable()) {
+                if (EnvironmentSnapshotService.blocksMeleeRay(b)) {
                     double distToBlock = blockHit.getHitPosition().distance(eyeLoc.toVector());
                     if (distToBlock < sightDistance - wallhitTolerance) {
                         // The ray along the aim line is blocked, but that is only a wall hit when NO point of ANY candidate
@@ -245,8 +244,10 @@ public final class KillauraAngleCheck {
         // moving target under real ping is never judged against where it already moved to.
         // -------------------------------------------------------------
         double transactionRtt = transactionManager != null ? transactionManager.getTransactionPing(attacker.getUniqueId()) : -1;
-        int effectivePing = transactionRtt >= 0 ? (int) Math.round(transactionRtt) : Math.max(0, attacker.getPing());
         double pingThreshold = config != null ? config.getKillauraPingBufferThresholdMs() : 120.0;
+        // Player#getPing() is spoofable and a high value buys a wider hitbox buffer, so it is never used here. Without a
+        // transaction RTT (only reachable for non-player targets) the wider buffer applies: an unknown latency is not evidence.
+        int effectivePing = transactionRtt >= 0 ? (int) Math.round(transactionRtt) : (int) Math.ceil(pingThreshold) + 1;
         double pingBufferHigh = config != null ? config.getKillauraPingBufferHigh() : 0.20;
         double pingBufferLow = config != null ? config.getKillauraPingBufferLow() : 0.08;
         double pingBuffer = (effectivePing > pingThreshold) ? pingBufferHigh : pingBufferLow;
@@ -743,8 +744,7 @@ public final class KillauraAngleCheck {
                                 FluidCollisionMode.NEVER, true);
                         if (hit == null || hit.getHitBlock() == null) return true;
                         Block hb = hit.getHitBlock();
-                        Material hm = hb.getType();
-                        boolean passable = hb.isPassable() || hm == Material.MANGROVE_ROOTS || hm == Material.MUDDY_MANGROVE_ROOTS;
+                        boolean passable = !EnvironmentSnapshotService.blocksMeleeRay(hb);
                         if (passable || hit.getHitPosition().distance(origin) >= len - 0.05) return true;
                     }
                 }
