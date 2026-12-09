@@ -601,6 +601,22 @@ public final class UserData {
         kinematic.recordElytraBoost();
     }
 
+    public void recordElytraBoost(long nowMillis) {
+        kinematic.recordElytraBoost(nowMillis);
+    }
+
+    public boolean hasElytraBoostSince(long sinceMillis) {
+        return kinematic.hasElytraBoostSince(sinceMillis);
+    }
+
+    public boolean hasVelocitySince(long sinceMillis) {
+        return kinematic.hasVelocitySince(sinceMillis);
+    }
+
+    public net.lovelace.vesuvio.data.DecayingEvidence getElytraClimbEvidence() {
+        return kinematic.getElytraClimbEvidence();
+    }
+
     public boolean hasRecentElytraBoost() {
         return kinematic.hasRecentElytraBoost();
     }

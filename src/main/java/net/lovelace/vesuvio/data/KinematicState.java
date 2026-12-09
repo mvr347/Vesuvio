@@ -586,6 +586,29 @@ final class KinematicState {
 
     public void recordElytraBoost() { this.lastElytraBoostMillis = System.currentTimeMillis(); }
 
+    /** Clock-injectable form, for tests that drive the elytra check with a synthetic clock. */
+    public void recordElytraBoost(long nowMillis) { this.lastElytraBoostMillis = nowMillis; }
+
+    /**
+     * True when a rocket was used at or after {@code sinceMillis}. Asks "was there a boost INSIDE the window", not
+     * "was there one recently": a boost at the start of a multi-second window is already 3 s old when the window ends.
+     * Zero means "never", so a synthetic clock starting near zero cannot read as boosted.
+     */
+    public boolean hasElytraBoostSince(long sinceMillis) {
+        long last = lastElytraBoostMillis;
+        return last != 0L && last >= sinceMillis;
+    }
+
+    /** True when an external impulse (knockback, wind charge, riptide, lunge, piston) landed at or after {@code sinceMillis}. */
+    public boolean hasVelocitySince(long sinceMillis) {
+        long last = lastVelocityMillis;
+        return last != 0L && last >= sinceMillis;
+    }
+
+    final DecayingEvidence elytraClimbEvidence = new DecayingEvidence();
+
+    public DecayingEvidence getElytraClimbEvidence() { return elytraClimbEvidence; }
+
     public boolean hasRecentElytraBoost() { return (System.currentTimeMillis() - lastElytraBoostMillis) < 2000L; }
 
     public long getElytraWindowStartMillis() { return elytraWindowStartMillis; }
@@ -796,6 +819,7 @@ final class KinematicState {
         resetPhaseTicks();
         resetPhaseEntry();
         stepEvidence.reset();
+        elytraClimbEvidence.reset();
     }
 
     volatile long movementResetNanos;

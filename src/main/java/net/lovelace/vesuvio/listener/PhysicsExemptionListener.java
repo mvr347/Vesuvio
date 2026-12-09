@@ -67,9 +67,22 @@ public final class PhysicsExemptionListener implements Listener {
         if (data != null) data.recordVelocity();
     }
 
+    /**
+     * The authoritative firework boost signal. PlayerInteractEvent cannot carry it with ignoreCancelled: a click into the
+     * air is created with useInteractedBlock=DENY, so isCancelled() is always true for exactly this case.
+     */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onElytraBoost(com.destroystokyo.paper.event.player.PlayerElytraBoostEvent event) {
+        if (!config.isElytraEnabled()) return;
+        UserData data = userDataManager.get(event.getPlayer().getUniqueId());
+        if (data != null) data.recordElytraBoost();
+    }
+
+    // Fallback for a boost the dedicated event might not cover. Judged by useItemInHand(), never by isCancelled().
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onFireworkBoost(PlayerInteractEvent event) {
         if (!config.isElytraEnabled()) return;
+        if (event.useItemInHand() == org.bukkit.event.Event.Result.DENY) return;
         if (event.getHand() != EquipmentSlot.HAND && event.getHand() != EquipmentSlot.OFF_HAND) return;
         Player player = event.getPlayer();
         if (!player.isGliding()) return;

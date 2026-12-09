@@ -62,6 +62,19 @@ public final class ElytraCheck {
 
     private static final int REQUIRED_STREAK = 2;
 
+    /**
+     * A rocket (flight 3 lives about 52 ticks) or an external impulse keeps carrying the glide for a while after it,
+     * so it excuses a climb window it happened shortly BEFORE as well as inside it.
+     */
+    private static final long IMPULSE_CARRY_MS = 3000L;
+
+    // A single window is not a verdict (a chained impulse or a lag-delayed event can spoil one), so the climb signal
+    // accumulates. Two bad windows (about 6 s of unexplained climb) still flag; a clean window relieves.
+    private static final double CLIMB_EVIDENCE_THRESHOLD = 1.8;
+    private static final int CLIMB_EVIDENCE_MIN_EVENTS = 2;
+    private static final double CLIMB_EVIDENCE_HALF_LIFE_MS = 15_000.0;
+    private static final double CLIMB_EVIDENCE_CLEAN_RELIEF = 0.5;
+
     public CheckResult check(UserData data, double deltaX, double deltaY, double deltaZ) {
         return check(data, deltaX, deltaY, deltaZ, System.currentTimeMillis());
     }
@@ -112,11 +125,22 @@ public final class ElytraCheck {
         }
 
         double netClimb = data.getElytraWindowDeltaY();
+        long windowStart = data.getElytraWindowStartMillis();
         data.resetElytraWindow(now);
 
-        if (boosted || netClimb <= CLIMB_TOLERANCE_BLOCKS) {
+        long nowNanos = now * 1_000_000L;
+        long since = windowStart - IMPULSE_CARRY_MS;
+        boolean excused = boosted || data.hasElytraBoostSince(since) || data.hasVelocitySince(since);
+        if (excused || netClimb <= CLIMB_TOLERANCE_BLOCKS) {
+            data.getElytraClimbEvidence().relieve(CLIMB_EVIDENCE_CLEAN_RELIEF, nowNanos, CLIMB_EVIDENCE_HALF_LIFE_MS);
             return CheckResult.pass("Elytra");
         }
+
+        double score = data.getElytraClimbEvidence().reward(1.0, nowNanos, CLIMB_EVIDENCE_HALF_LIFE_MS);
+        if (score < CLIMB_EVIDENCE_THRESHOLD || data.getElytraClimbEvidence().events() < CLIMB_EVIDENCE_MIN_EVENTS) {
+            return CheckResult.pass("Elytra");
+        }
+        data.getElytraClimbEvidence().reset();
 
         Map<String, Object> details = new HashMap<>();
         details.put("netClimbBlocks", netClimb);
@@ -130,7 +154,7 @@ public final class ElytraCheck {
     }
 
     private CheckResult checkSpeed(UserData data, double deltaX, double deltaY, double deltaZ, boolean boosted) {
-        if (boosted) {
+        if (boosted || data.hasRecentVelocity()) {
             data.setElytraSpeedDebt(0.0);
             data.resetElytraViolationStreak();
             return CheckResult.pass("Elytra");
