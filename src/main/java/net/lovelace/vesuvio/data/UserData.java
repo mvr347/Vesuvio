@@ -1366,6 +1366,12 @@ public final class UserData {
         score.adjustRisk(delta);
     }
 
+    public boolean tryScoreBrand() { return score.tryScoreBrand(); }
+    public void grantSessionTrustBonus() { score.grantSessionTrustBonus(); }
+    public double getSessionTrustBonus() { return score.getSessionTrustBonus(); }
+    public void flagCheatBrand(double trustPenalty, double riskPenalty) { score.flagCheatBrand(trustPenalty, riskPenalty); }
+    public void markProfileLoaded() { score.markProfileLoaded(); }
+
     public void adjustRiskSilent(double delta, double ceiling) {
         score.adjustRiskSilent(delta, ceiling);
     }

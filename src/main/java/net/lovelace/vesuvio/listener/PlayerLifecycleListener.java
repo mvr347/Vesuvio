@@ -102,14 +102,20 @@ public final class PlayerLifecycleListener implements Listener {
         UUID playerId = player.getUniqueId();
         // Asynchronously load persistent player metrics from database
         runBackground(() -> {
-            DatabaseManager.PlayerProfile profile = databaseManager.loadPlayer(playerId);
-            if (profile != null && userDataManager.get(playerId) == data) {
-                data.setTrustScore(profile.trustScore());
-                data.setRiskIndex(profile.riskScore());
-                data.setManualSuspect(profile.isSuspect());
-                if (profile.clientBrand() != null && !profile.clientBrand().isBlank()) {
-                    data.setClientBrand(profile.clientBrand());
+            try {
+                DatabaseManager.PlayerProfile profile = databaseManager.loadPlayer(playerId);
+                if (userDataManager.get(playerId) != data) return;
+                if (profile != null) {
+                    data.setTrustScore(profile.trustScore());
+                    data.setRiskIndex(profile.riskScore());
+                    data.setManualSuspect(profile.isSuspect());
+                    if (profile.clientBrand() != null && !profile.clientBrand().isBlank()) {
+                        data.setClientBrand(profile.clientBrand());
+                    }
                 }
+            } finally {
+                // After the persisted values are in place (or the load failed): a cheat-brand penalty recorded earlier lands now.
+                data.markProfileLoaded();
             }
         });
 
