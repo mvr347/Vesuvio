@@ -210,7 +210,8 @@ final class AttackPipeline {
         }
 
         if (config.isMoveDirectionEnabled()) {
-            CheckResult moveDirResult = moveDirectionCheck.check(player, target, data);
+            CheckResult moveDirResult = moveDirectionCheck.check(player, target, data, attack, hitboxTracker,
+                    transactionManager != null ? transactionManager.getTransactionPing(player.getUniqueId()) : -1.0);
             if (moveDirResult.isFlag()) {
                 reporter.report(player, data, moveDirResult, moveDirResult.vl(), moveDirResult.confidence() * 8.0);
             }

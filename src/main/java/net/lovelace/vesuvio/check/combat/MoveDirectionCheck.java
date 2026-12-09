@@ -3,6 +3,8 @@ package net.lovelace.vesuvio.check.combat;
 import net.lovelace.vesuvio.check.CheckResult;
 import net.lovelace.vesuvio.data.DecayingEvidence;
 import net.lovelace.vesuvio.data.UserData;
+import net.lovelace.vesuvio.engine.AttackSnapshot;
+import net.lovelace.vesuvio.engine.HitboxHistoryTracker;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -53,12 +55,19 @@ public final class MoveDirectionCheck {
     private static final double EVIDENCE_THRESHOLD = 3.0;
     private static final int EVIDENCE_MIN_EVENTS = 4;
 
-    public CheckResult check(Player attacker, Entity target, UserData data) {
-        if (attacker == null || target == null || data == null) return CheckResult.pass("MoveDirection");
+    /**
+     * Judged only from what the client reported AT the attack packet ({@link AttackSnapshot}): its own sprint flag, its
+     * movement between the last two position packets and its eye position. This check runs a tick after the packet (the
+     * combat check needs live entity lists), and by then the server's sprint flag can be cleared by the knockback of this very
+     * hit and the live position can include later packets.
+     */
+    public CheckResult check(Player attacker, Entity target, UserData data, AttackSnapshot attack,
+                             HitboxHistoryTracker hitboxTracker, double transactionRtt) {
+        if (attacker == null || target == null || data == null || attack == null) return CheckResult.pass("MoveDirection");
         long nowNanos = System.nanoTime();
         DecayingEvidence evidence = data.getMoveDirectionEvidence();
 
-        if (!attacker.isSprinting()) {
+        if (!attack.clientSprinting() || !attack.moveKnown() || data.hasRecentTeleport()) {
             return CheckResult.pass("MoveDirection");
         }
 
@@ -69,26 +78,48 @@ public final class MoveDirectionCheck {
             return CheckResult.pass("MoveDirection");
         }
 
-        double moveX = data.getLastMoveDeltaX();
-        double moveZ = data.getLastMoveDeltaZ();
+        double moveX = attack.moveDx();
+        double moveZ = attack.moveDz();
         double moveSpeed = Math.hypot(moveX, moveZ);
 
         if (moveSpeed < MIN_MOVE_SPEED) {
             return CheckResult.pass("MoveDirection");
         }
 
-        Location eye = attacker.getEyeLocation();
-        Location targetLoc = target.getLocation();
-        double toTargetX = targetLoc.getX() - eye.getX();
-        double toTargetZ = targetLoc.getZ() - eye.getZ();
-        double toTargetLen = Math.hypot(toTargetX, toTargetZ);
+        Location eye = attack.eyeLocation(attacker);
+        double toTargetX;
+        double toTargetZ;
+        double toTargetLen;
+        double bestAngle = Double.NaN;
+        if (target instanceof Player targetPlayer) {
+            // Where the attacker's client rendered the target: the candidates of the RTT window, the one closest to the
+            // movement direction wins (a doubt is never evidence). No RTT or no history -> no verdict.
+            if (hitboxTracker == null || transactionRtt < 0 || transactionRtt > 1000) return CheckResult.pass("MoveDirection");
+            var candidates = hitboxTracker.attackCandidates(targetPlayer, (int) Math.round(transactionRtt), attack.receivedNanos());
+            if (candidates.isEmpty()) return CheckResult.pass("MoveDirection");
+            for (var box : candidates) {
+                double dx = (box.minX() + box.maxX()) / 2.0 - eye.getX();
+                double dz = (box.minZ() + box.maxZ()) / 2.0 - eye.getZ();
+                if (Math.hypot(dx, dz) < 0.3) return CheckResult.pass("MoveDirection");
+                double angle = angleBetween(moveX, moveZ, dx, dz);
+                if (Double.isNaN(bestAngle) || angle < bestAngle) bestAngle = angle;
+            }
+            toTargetX = 0;
+            toTargetZ = 0;
+            toTargetLen = 1;
+        } else {
+            Location targetLoc = target.getLocation();
+            toTargetX = targetLoc.getX() - eye.getX();
+            toTargetZ = targetLoc.getZ() - eye.getZ();
+            toTargetLen = Math.hypot(toTargetX, toTargetZ);
+        }
 
         if (toTargetLen < 0.3) {
             // Right next to the target horizontally - direction is ambiguous, not evidence either way.
             return CheckResult.pass("MoveDirection");
         }
 
-        double angleDegrees = angleBetween(moveX, moveZ, toTargetX, toTargetZ);
+        double angleDegrees = Double.isNaN(bestAngle) ? angleBetween(moveX, moveZ, toTargetX, toTargetZ) : bestAngle;
 
         if (angleDegrees <= MAX_ANGLE_DEGREES) {
             evidence.relieve(EVIDENCE_CLEAN_RELIEF, nowNanos, EVIDENCE_HALF_LIFE_MS);

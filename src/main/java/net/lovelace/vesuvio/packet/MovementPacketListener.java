@@ -39,6 +39,19 @@ public final class MovementPacketListener extends PacketListenerAbstract {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
+        // Sprint state is taken from the client's own packets, in packet order, before any gate: the server-side flag is
+        // cleared by a knockback hit before an attack check that runs a tick later could read it.
+        if (event.getPacketType() == PacketType.Play.Client.ENTITY_ACTION) {
+            if (event.getPlayer() instanceof Player p && !p.hasMetadata("NPC")) {
+                var action = new com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction(event).getAction();
+                UserData d = userDataManager.get(p.getUniqueId());
+                if (d != null) {
+                    if (action == com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction.Action.START_SPRINTING) d.setClientSprinting(true);
+                    else if (action == com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientEntityAction.Action.STOP_SPRINTING) d.setClientSprinting(false);
+                }
+            }
+            return;
+        }
         if (!checkPipeline.isAnticheatEnabled()) return;
 
         var type = event.getPacketType();

@@ -908,6 +908,17 @@ final class KinematicState {
         }
 
         if (hasPosition) {
+            long nowNanos = System.nanoTime();
+            if (hasReportedPosition && reportedMoveNanos != 0L) {
+                // Per-tick movement between two consecutive position packets, captured here in packet order: a check that
+                // runs a tick later must not read the live position, which can already include later packets.
+                long dtMs = (nowNanos - reportedMoveNanos) / 1_000_000L;
+                int ticks = (int) Math.max(1L, Math.min(10L, Math.round(dtMs / 50.0)));
+                reportedMoveDx = (x - reportedX) / ticks;
+                reportedMoveDz = (z - reportedZ) / ticks;
+                reportedMoveKnownNanos = nowNanos;
+            }
+            reportedMoveNanos = nowNanos;
             hasReportedPosition = true;
             if (Math.abs(x - reportedX) > REPORTED_POSITION_EPSILON
                     || Math.abs(y - reportedY) > REPORTED_POSITION_EPSILON
@@ -933,6 +944,23 @@ final class KinematicState {
         }
 
         return changed;
+    }
+
+    // Movement between the last two position packets as the client reported them (written on the netty thread).
+    private double reportedMoveDx, reportedMoveDz;
+    private long reportedMoveNanos, reportedMoveKnownNanos;
+
+    /** The client's own sprint flag, from ENTITY_ACTION in packet order. The server's isSprinting() is reset by knockback hits. */
+    volatile boolean clientSprinting;
+
+    public void setClientSprinting(boolean sprinting) { this.clientSprinting = sprinting; }
+
+    public boolean isClientSprinting() { return clientSprinting; }
+
+    /** Per-tick movement delta if the last two position packets are recent enough to describe the current motion. */
+    synchronized double[] recentReportedMove(long nowNanos, long maxAgeNanos) {
+        if (reportedMoveKnownNanos == 0L || nowNanos - reportedMoveKnownNanos > maxAgeNanos) return null;
+        return new double[]{reportedMoveDx, reportedMoveDz};
     }
 
     volatile double predictedPreviousX, predictedPreviousZ;
@@ -1034,6 +1062,8 @@ final class KinematicState {
         hasLastPosition = false;
         hasReportedState = false;
         hasReportedPosition = false;
+        reportedMoveNanos = 0L;
+        reportedMoveKnownNanos = 0L;
         lastDeltaY = 0;
         lastDeltaXZ = 0;
         airTicks = 0;

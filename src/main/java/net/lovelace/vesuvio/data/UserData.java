@@ -113,8 +113,17 @@ public final class UserData {
     }
 
     public synchronized net.lovelace.vesuvio.engine.AttackSnapshot captureAttack(long receivedNanos) {
+        double[] move = kinematic.recentReportedMove(receivedNanos, MOVE_SNAPSHOT_MAX_AGE_NANOS);
         return new net.lovelace.vesuvio.engine.AttackSnapshot(kinematic.hasReportedPosition, kinematic.reportedX,
-                kinematic.reportedY, kinematic.reportedZ, hasInitialRotation(), getLastYaw(), getLastPitch(), receivedNanos);
+                kinematic.reportedY, kinematic.reportedZ, hasInitialRotation(), getLastYaw(), getLastPitch(), receivedNanos,
+                move != null, move == null ? 0.0 : move[0], move == null ? 0.0 : move[1], kinematic.isClientSprinting());
+    }
+
+    /** A movement vector older than three ticks no longer describes where the player is going. */
+    private static final long MOVE_SNAPSHOT_MAX_AGE_NANOS = 150_000_000L;
+
+    public void setClientSprinting(boolean sprinting) {
+        kinematic.setClientSprinting(sprinting);
     }
 
     public double getLastX() {
