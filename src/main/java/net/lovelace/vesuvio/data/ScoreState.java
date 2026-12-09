@@ -68,6 +68,16 @@ final class ScoreState {
         if (delta > 0) lastRiskRaiseMillis = System.currentTimeMillis();
     }
 
+    /**
+     * Risk from layers that corroborate but never flag on their own (self-learning, anomaly memory, ensemble). Adds only
+     * while below {@code ceiling} and, unlike {@link #adjustRisk}, does NOT restart the clean-decay clock: a whispering
+     * layer must not be able to keep a player "suspicious" forever or stop the decay from starting.
+     */
+    public synchronized void adjustRiskSilent(double delta, double ceiling) {
+        if (!(delta > 0) || riskIndex >= ceiling) return;
+        this.riskIndex = Math.min(Math.min(100.0, ceiling), this.riskIndex + delta);
+    }
+
     long lastRiskRaiseMillis = System.currentTimeMillis();
 
     long lastCleanDecayMillis = System.currentTimeMillis();

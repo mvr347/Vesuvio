@@ -1366,6 +1366,10 @@ public final class UserData {
         score.adjustRisk(delta);
     }
 
+    public void adjustRiskSilent(double delta, double ceiling) {
+        score.adjustRiskSilent(delta, ceiling);
+    }
+
     public void applyCleanDecay(long nowMillis, long cleanMillis, double riskPerMinute, double riskFloor, double trustHours) {
         score.applyCleanDecay(nowMillis, cleanMillis, riskPerMinute, riskFloor, trustHours);
     }

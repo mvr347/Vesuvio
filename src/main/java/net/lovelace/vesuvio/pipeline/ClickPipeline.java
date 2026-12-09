@@ -151,7 +151,7 @@ final class ClickPipeline {
                     // Below the confident-flag bar but still elevated - contribute to Risk only,
                     // silently, without a chat alert. This is the model corroborating other
                     // signals rather than acting alone.
-                    data.adjustRisk((selfLearnProb - config.getOnlineClassifierSilentRiskThreshold()) * 12.0);
+                    reporter.contributeRisk(data, "ClickSelfLearn", (selfLearnProb - config.getOnlineClassifierSilentRiskThreshold()) * 12.0);
                 }
             }
         }
@@ -168,7 +168,7 @@ final class ClickPipeline {
         // Check repetition
         float repeatScore = anomalyMem.getRepeatScore(player.getUniqueId(), signature);
         if (repeatScore > 0.35f) {
-            data.adjustRisk(repeatScore * config.getAnomalyRiskBoost() * 10.0);
+            reporter.contributeRisk(data, "AnomalyMemory", repeatScore * config.getAnomalyRiskBoost() * 10.0);
         }
 
         // Mechanic 1.1: Click Signature Fingerprinting
@@ -179,7 +179,9 @@ final class ClickPipeline {
             } else if (baseline != null && data.getClickBuffer().getCount() >= 48) {
                 float similarity = ClickSignature.hammingSimilarity(baseline, signature);
                 if (similarity < (1.0f - config.getFingerprintDeviationThreshold())) {
-                    data.adjustRisk(config.getFingerprintRiskPenalty());
+                    reporter.contributeRisk(data, "ClickFingerprint", config.getFingerprintRiskPenalty());
+                    // Re-baseline: the style change is reported once, not on every click until the buffer turns over.
+                    data.setBaselineSignature(signature.clone());
                     LOGGER.info(String.format("[Vesuvio] Изменение стиля игры %s: сходство=%.2f",
                             player.getName(), similarity));
                 }
@@ -282,6 +284,6 @@ final class ClickPipeline {
         double contribution = (ensembleScore - config.getEnsembleRiskThreshold())
                 / Math.max(1e-6, 1.0 - config.getEnsembleRiskThreshold())
                 * config.getEnsembleMaxRiskContribution();
-        data.adjustRisk(contribution);
+        reporter.contributeRisk(data, "Ensemble", contribution);
     }
 }

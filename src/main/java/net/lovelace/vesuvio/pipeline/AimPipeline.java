@@ -154,7 +154,7 @@ final class AimPipeline {
                             slDetails);
                     reporter.reportWindowed(player, data, slResult, 1.6 * config.getSelfLearningWeight(), aimSelfLearnProb * 9.0);
                 } else if (aimSelfLearnProb >= config.getOnlineClassifierSilentRiskThreshold()) {
-                    data.adjustRisk((aimSelfLearnProb - config.getOnlineClassifierSilentRiskThreshold()) * 12.0);
+                    reporter.contributeRisk(data, "AimSelfLearn", (aimSelfLearnProb - config.getOnlineClassifierSilentRiskThreshold()) * 12.0);
                 }
             }
         }

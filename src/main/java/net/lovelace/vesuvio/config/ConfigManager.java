@@ -1048,6 +1048,7 @@ public final class ConfigManager {
     public double getRiskFloor() { return config.getDouble("scoring.risk.floor", 10.0); }
     public double getTrustDecayCleanHours() { return config.getDouble("scoring.trust.decay-clean-hours", 1.5); }
     public double getSensitivityMaxMultiplier() { return config.getDouble("scoring.sensitivity.max-multiplier", 1.3); }
+    public double getSilentRiskCeiling() { return config.getDouble("scoring.risk.silent-ceiling", 35.0); }
     public long getStatisticalReflagIntervalMs() { return config.getLong("layers.statistical.reflag-interval-ms", 4000L); }
 
     public double getVlDecayAmount() {
