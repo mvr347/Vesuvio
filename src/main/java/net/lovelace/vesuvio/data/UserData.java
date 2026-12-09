@@ -1315,6 +1315,10 @@ public final class UserData {
         combat.incrementStrafeReversalEvents();
     }
 
+    public void decayStrafeReversal(long nowNanos, double halfLifeMs) {
+        combat.decayStrafeReversal(nowNanos, halfLifeMs);
+    }
+
     public void resetStrafeReversal() {
         combat.resetStrafeReversal();
     }

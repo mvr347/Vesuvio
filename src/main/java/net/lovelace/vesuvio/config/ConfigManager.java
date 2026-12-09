@@ -887,6 +887,10 @@ public final class ConfigManager {
         return config.getInt("mechanics.combat.strafe-reversal.min-events", 8);
     }
 
+    public double getStrafeReversalHalfLifeMs() {
+        return config.getDouble("mechanics.combat.strafe-reversal.half-life-ms", 60_000.0);
+    }
+
     public double getStrafeReversalFlagScore() {
         return config.getDouble("mechanics.combat.strafe-reversal.flag-score", 6.0);
     }

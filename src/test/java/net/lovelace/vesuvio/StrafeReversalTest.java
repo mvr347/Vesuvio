@@ -117,4 +117,33 @@ class StrafeReversalTest {
 
         assertEquals(-1, responseTicks(actualYaw, 10, n, -3f, 10, 0.75));
     }
+
+    @Test
+    void accumulatedEvidenceFadesWithTimeInsteadOfLivingForTheWholeSession() {
+        net.lovelace.vesuvio.data.UserData data = new net.lovelace.vesuvio.data.UserData(java.util.UUID.randomUUID(), "Fader");
+        long t0 = System.nanoTime();
+        data.decayStrafeReversal(t0, 60_000.0);
+        for (int i = 0; i < 6; i++) {
+            data.addStrafeReversalScore(1.0);
+            data.incrementStrafeReversalEvents();
+        }
+        assertEquals(6.0, data.getStrafeReversalScore(), 1e-9);
+        // One half-life later half of it is gone, ten minutes later essentially all of it.
+        data.decayStrafeReversal(t0 + 60_000_000_000L, 60_000.0);
+        assertEquals(3.0, data.getStrafeReversalScore(), 1e-6);
+        assertEquals(3, data.getStrafeReversalEvents());
+        data.decayStrafeReversal(t0 + 600_000_000_000L, 60_000.0);
+        assertTrue(data.getStrafeReversalScore() < 0.01, "was " + data.getStrafeReversalScore());
+        assertEquals(0, data.getStrafeReversalEvents());
+    }
+
+    @Test
+    void evidenceWithinOneFightIsNotDiscounted() {
+        net.lovelace.vesuvio.data.UserData data = new net.lovelace.vesuvio.data.UserData(java.util.UUID.randomUUID(), "Fighter");
+        long t0 = System.nanoTime();
+        data.decayStrafeReversal(t0, 60_000.0);
+        data.addStrafeReversalScore(5.0);
+        data.decayStrafeReversal(t0 + 2_000_000_000L, 60_000.0);
+        assertTrue(data.getStrafeReversalScore() > 4.8, "two seconds must barely matter, was " + data.getStrafeReversalScore());
+    }
 }

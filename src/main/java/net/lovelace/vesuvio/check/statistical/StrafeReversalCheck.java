@@ -71,6 +71,8 @@ public final class StrafeReversalCheck {
         int fastTicks = config.getStrafeReversalFastResponseTicks();
         int humanTicks = config.getStrafeReversalHumanResponseTicks();
 
+        data.decayStrafeReversal(System.nanoTime(), config.getStrafeReversalHalfLifeMs());
+
         long lastAnalyzed = data.getLastStrafeReversalAnalyzedNanos();
         long newestAnalyzed = lastAnalyzed;
 
