@@ -28,6 +28,7 @@ import net.lovelace.vesuvio.evasion.BanEvasionManager;
 final class ClickPipeline {
 
     private static final Logger LOGGER = Logger.getLogger("Vesuvio-Pipeline");
+    private static final net.lovelace.vesuvio.packet.PacketWarnings ML_WARNINGS = new net.lovelace.vesuvio.packet.PacketWarnings();
     private final ConfigManager config;
     private final MLManager mlManager;
     private final SelfLearningManager selfLearning;
@@ -102,6 +103,12 @@ final class ClickPipeline {
             float[] featuresCopy = features.clone();
 
             clickMlFuture = mlManager.evaluateAsync("click_model", featuresCopy);
+            // Observed separately: the ensemble's own exceptionally() below handles the failure for ITS branch, this one would
+            // otherwise swallow an inference or flag-path error without a trace.
+            clickMlFuture.exceptionally(ex -> {
+                ML_WARNINGS.warn("ClickML: сбой инференса или обработки результата", ex);
+                return null;
+            });
             clickMlFuture.thenAccept(mlResult -> {
                 if (!config.runtime().acceptsDetection(detectionEpoch) || data.getMovementResetNanos() != resetEpoch) return;
                 data.setLastMLProbability(mlResult.probability());

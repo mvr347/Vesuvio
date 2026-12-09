@@ -21,6 +21,8 @@ import net.lovelace.vesuvio.packet.AimPacketListener;
 
 /** Rotation detection: snap-back, pitch bounds, GCD, statistical, ONNX and self-learning layers. Extracted from CheckPipeline unchanged; the facade keeps the public API. */
 final class AimPipeline {
+    private static final net.lovelace.vesuvio.packet.PacketWarnings ML_WARNINGS = new net.lovelace.vesuvio.packet.PacketWarnings();
+
 
     private final ConfigManager config;
     private final MLManager mlManager;
@@ -117,7 +119,12 @@ final class AimPipeline {
                 float[] featuresCopy = aimFeatures.clone();
                 long detectionEpoch = config.runtime().detectionEpoch();
                 long resetEpoch = data.getMovementResetNanos();
-                mlManager.evaluateAsync("aim_model", featuresCopy).thenAccept(mlResult -> {
+                var aimMlFuture = mlManager.evaluateAsync("aim_model", featuresCopy);
+                aimMlFuture.exceptionally(ex -> {
+                    ML_WARNINGS.warn("AimML: сбой инференса или обработки результата", ex);
+                    return null;
+                });
+                aimMlFuture.thenAccept(mlResult -> {
                     if (!config.runtime().acceptsDetection(detectionEpoch) || data.getMovementResetNanos() != resetEpoch) return;
                     ctx.recordShadowVerdict("aim_model", featuresCopy, mlResult.probability());
                     if (mlResult.isFlag()) {

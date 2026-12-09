@@ -53,6 +53,13 @@ public final class AutoDatasetCollector {
     private final AtomicInteger autoCheatCount = new AtomicInteger(0);
     private final AtomicInteger autoLegitCount = new AtomicInteger(0);
 
+    /** Set once the transaction manager exists (it is created after the self-learning manager). Null = fall back to -1. */
+    private volatile net.lovelace.vesuvio.engine.TransactionManager transactionManager;
+
+    public void setTransactionManager(net.lovelace.vesuvio.engine.TransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     public AutoDatasetCollector(ConfigManager config, DatasetManager datasetManager,
                                  OnlineClassifier clickClassifier, OnlineClassifier aimClassifier) {
         this.config = config;
@@ -203,7 +210,10 @@ public final class AutoDatasetCollector {
     private DatasetManager.SampleContext contextOf(Player player, UserData data) {
         // Cached by the main-thread snapshot task; getTPS is main-thread only.
         double tps = net.lovelace.vesuvio.engine.TpsCache.get();
-        int ping = Math.max(-1, player.getPing());
+        // Transaction RTT only: Player#getPing() is client-controlled and this column feeds the per-ping slices of the training
+        // report (-1 = unknown, the same marker the CSV already uses).
+        var tm = transactionManager;
+        int ping = tm == null ? -1 : (int) Math.round(Math.max(-1.0, tm.getTransactionPing(player.getUniqueId())));
         String brand = data.getClientBrand();
         return new DatasetManager.SampleContext(ping, tps, brand == null ? "" : brand, data.getLearningSessionId(), data.getLearningClientVersion());
     }

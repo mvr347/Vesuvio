@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Historical Hitbox & Latency Compensated Bounding Box Tracker (inspired by GrimAC).
- * Keeps a rolling 30-tick history of entity positions to rewind target hitboxes
+ * Keeps a rolling history of up to 40 snapshots (about 2 seconds) of entity positions to rewind target hitboxes
  * accurately based on attacker latency, enabling false-positive-free Reach detection.
  *
  * Author: Lovelace

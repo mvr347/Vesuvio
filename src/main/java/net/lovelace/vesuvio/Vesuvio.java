@@ -187,6 +187,7 @@ public final class Vesuvio extends JavaPlugin {
         // Transaction-based latency: the unspoofable ping source every check's lag tolerance is
         // scaled by, and the acknowledgement clock the Velocity check waits on.
         this.transactionManager = new TransactionManager();
+        this.selfLearningManager.getAutoDatasetCollector().setTransactionManager(this.transactionManager);
         // Main-thread world/player snapshots, so the movement checks running on virtual threads
         // never touch the Bukkit API themselves.
         this.environmentSnapshotService = new EnvironmentSnapshotService(userDataManager);

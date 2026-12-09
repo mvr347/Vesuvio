@@ -20,7 +20,7 @@ import java.util.Map;
  * False-Positive-Free Design:
  * 1. Only checks during active combat (within 4s of combat actions).
  * 2. Requires both yaw and pitch to move within realistic tracking speeds (1.5° to 30°).
- * 3. Requires a consecutive failure streak (>= 5) before flagging to prevent single-packet jitter.
+ * 3. Requires decaying evidence (threshold 2.7, at least 3 suspicious samples) before flagging, not a streak: one honest sample must not reset it.
  * 4. Normalizes yaw wrapping and excludes teleports.
  *
  * Author: Lovelace
