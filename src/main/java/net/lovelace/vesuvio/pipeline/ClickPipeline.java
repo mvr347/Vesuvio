@@ -76,7 +76,7 @@ final class ClickPipeline {
         }
 
         // Temporal Consistency Check (Mechanic 1.2)
-        double temporalConfidence = 0.0;
+        Double temporalConfidence = null; // null = layer did not run; the ensemble drops it with its weight
         if (config.isTemporalConsistencyEnabled()) {
             CheckResult tempResult = temporalCheck.check(data);
             temporalConfidence = tempResult.confidence();
@@ -129,7 +129,7 @@ final class ClickPipeline {
         // AutoDatasetCollector + staff Active Learning verdicts). Gated on a minimum trained
         // sample count so an undertrained model at server start can't produce noisy flags.
         // -------------------------------------------------------------
-        double selfLearnProbability = 0.0;
+        Double selfLearnProbability = null;
         if (config.isSelfLearningEnabled()) {
             OnlineClassifier classifier = selfLearning.getOnlineClassifier();
             if (classifier.getTrainedSamplesCount() >= config.getOnlineClassifierMinTrainedSamples()) {
@@ -237,9 +237,9 @@ final class ClickPipeline {
         // -------------------------------------------------------------
         if (config.isEnsembleScoringEnabled()) {
             final double statConfidence = statResult.confidence();
-            final double selfLearn = selfLearnProbability;
+            final Double selfLearn = selfLearnProbability;
             final float repeat = repeatScore;
-            final double temporal = temporalConfidence;
+            final Double temporal = temporalConfidence;
 
             if (clickMlFuture != null) {
                 clickMlFuture
@@ -274,7 +274,7 @@ final class ClickPipeline {
 
     /** Applies the bounded Risk contribution an above-threshold ensemble score earns. */
     private void applyEnsemble(UserData data, double statConfidence, Double onnxProbability,
-                               double selfLearnProbability, float repeatScore, double temporalConfidence) {
+                               Double selfLearnProbability, float repeatScore, Double temporalConfidence) {
         if (data.mechanics().combat(System.nanoTime())) return;
         EnsembleScorer.Inputs inputs = new EnsembleScorer.Inputs(
                 statConfidence, onnxProbability, selfLearnProbability, repeatScore, temporalConfidence);
