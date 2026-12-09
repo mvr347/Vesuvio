@@ -614,6 +614,8 @@ public final class UserData {
         kinematic.recordElytraBoost(nowMillis);
     }
 
+    public void recordVelocity(long nowMillis) { kinematic.recordVelocity(nowMillis); }
+
     public boolean hasElytraBoostSince(long sinceMillis) {
         return kinematic.hasElytraBoostSince(sinceMillis);
     }

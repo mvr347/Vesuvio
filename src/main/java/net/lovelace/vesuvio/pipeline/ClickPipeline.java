@@ -103,12 +103,6 @@ final class ClickPipeline {
             float[] featuresCopy = features.clone();
 
             clickMlFuture = mlManager.evaluateAsync("click_model", featuresCopy);
-            // Observed separately: the ensemble's own exceptionally() below handles the failure for ITS branch, this one would
-            // otherwise swallow an inference or flag-path error without a trace.
-            clickMlFuture.exceptionally(ex -> {
-                ML_WARNINGS.warn("ClickML: сбой инференса или обработки результата", ex);
-                return null;
-            });
             clickMlFuture.thenAccept(mlResult -> {
                 if (!config.runtime().acceptsDetection(detectionEpoch) || data.getMovementResetNanos() != resetEpoch) return;
                 data.setLastMLProbability(mlResult.probability());
@@ -128,6 +122,11 @@ final class ClickPipeline {
                     // ---------------------------------------------------------
                     selfLearning.getActiveLearning().requestReview(player, data, mlResult, featuresCopy);
                 }
+            }).exceptionally(ex -> {
+                // Chained on the thenAccept stage: it catches both a failed inference (the failure propagates down) and an
+                // exception thrown inside the flag path itself, which a handler on the source future would not see.
+                ML_WARNINGS.warn("ClickML: сбой инференса или обработки результата", ex);
+                return null;
             });
         }
 

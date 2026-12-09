@@ -119,12 +119,7 @@ final class AimPipeline {
                 float[] featuresCopy = aimFeatures.clone();
                 long detectionEpoch = config.runtime().detectionEpoch();
                 long resetEpoch = data.getMovementResetNanos();
-                var aimMlFuture = mlManager.evaluateAsync("aim_model", featuresCopy);
-                aimMlFuture.exceptionally(ex -> {
-                    ML_WARNINGS.warn("AimML: сбой инференса или обработки результата", ex);
-                    return null;
-                });
-                aimMlFuture.thenAccept(mlResult -> {
+                mlManager.evaluateAsync("aim_model", featuresCopy).thenAccept(mlResult -> {
                     if (!config.runtime().acceptsDetection(detectionEpoch) || data.getMovementResetNanos() != resetEpoch) return;
                     ctx.recordShadowVerdict("aim_model", featuresCopy, mlResult.probability());
                     if (mlResult.isFlag()) {
@@ -133,6 +128,9 @@ final class AimPipeline {
                                 mlResult.details());
                         reporter.reportWindowed(player, data, res, mlResult.vl() * config.getOnnxWeight(), mlResult.probability() * 10.0);
                     }
+                }).exceptionally(ex -> {
+                    ML_WARNINGS.warn("AimML: сбой инференса или обработки результата", ex);
+                    return null;
                 });
             }
         }

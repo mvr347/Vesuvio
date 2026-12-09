@@ -94,4 +94,14 @@ class MoveDirectionSnapshotTest {
             assertFalse(check.check(attacker(), victim, data, snapshot(true, true, 0.28, 0.0), null, -1.0).isFlag());
         }
     }
+
+    @Test
+    void sprintStateDoesNotSurviveARespawnOrWorldChange() {
+        UserData data = new UserData(UUID.randomUUID(), "Died");
+        data.setClientSprinting(true);
+        assertTrue(data.captureAttack(System.nanoTime()).clientSprinting());
+        // Respawn and dimension changes arrive as a teleport; the new client entity is not sprinting and sends no STOP packet.
+        data.recordTeleport();
+        assertFalse(data.captureAttack(System.nanoTime()).clientSprinting());
+    }
 }

@@ -188,6 +188,9 @@ final class KinematicState {
 
     public void recordVelocity() { this.lastVelocityMillis = System.currentTimeMillis(); }
 
+    /** Same, with an explicit clock (tests; the check windows are judged on the caller-supplied time). */
+    public void recordVelocity(long nowMillis) { this.lastVelocityMillis = nowMillis; }
+
     public boolean hasRecentVelocity() { return (System.currentTimeMillis() - lastVelocityMillis) < 1200L; }
 
     // Vertical velocity of the previous air tick, used by FlyCheck to detect gravity that
@@ -1064,6 +1067,9 @@ final class KinematicState {
         hasReportedPosition = false;
         reportedMoveNanos = 0L;
         reportedMoveKnownNanos = 0L;
+        // Death/respawn and a dimension change give the client a fresh LocalPlayer with sprint off and it sends no STOP_SPRINTING;
+        // a stale 'true' would judge a walking, backing-away player as sprinting. Blind until the next toggle is the safe side.
+        clientSprinting = false;
         lastDeltaY = 0;
         lastDeltaXZ = 0;
         airTicks = 0;
