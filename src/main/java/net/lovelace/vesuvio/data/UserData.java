@@ -113,8 +113,17 @@ public final class UserData {
     }
 
     public synchronized net.lovelace.vesuvio.engine.AttackSnapshot captureAttack(long receivedNanos) {
+        double[] move = kinematic.recentReportedMove(receivedNanos, MOVE_SNAPSHOT_MAX_AGE_NANOS);
         return new net.lovelace.vesuvio.engine.AttackSnapshot(kinematic.hasReportedPosition, kinematic.reportedX,
-                kinematic.reportedY, kinematic.reportedZ, hasInitialRotation(), getLastYaw(), getLastPitch(), receivedNanos);
+                kinematic.reportedY, kinematic.reportedZ, hasInitialRotation(), getLastYaw(), getLastPitch(), receivedNanos,
+                move != null, move == null ? 0.0 : move[0], move == null ? 0.0 : move[1], kinematic.isClientSprinting());
+    }
+
+    /** A movement vector older than three ticks no longer describes where the player is going. */
+    private static final long MOVE_SNAPSHOT_MAX_AGE_NANOS = 150_000_000L;
+
+    public void setClientSprinting(boolean sprinting) {
+        kinematic.setClientSprinting(sprinting);
     }
 
     public double getLastX() {
@@ -599,6 +608,24 @@ public final class UserData {
 
     public void recordElytraBoost() {
         kinematic.recordElytraBoost();
+    }
+
+    public void recordElytraBoost(long nowMillis) {
+        kinematic.recordElytraBoost(nowMillis);
+    }
+
+    public void recordVelocity(long nowMillis) { kinematic.recordVelocity(nowMillis); }
+
+    public boolean hasElytraBoostSince(long sinceMillis) {
+        return kinematic.hasElytraBoostSince(sinceMillis);
+    }
+
+    public boolean hasVelocitySince(long sinceMillis) {
+        return kinematic.hasVelocitySince(sinceMillis);
+    }
+
+    public net.lovelace.vesuvio.data.DecayingEvidence getElytraClimbEvidence() {
+        return kinematic.getElytraClimbEvidence();
     }
 
     public boolean hasRecentElytraBoost() {
@@ -1290,6 +1317,10 @@ public final class UserData {
         combat.incrementStrafeReversalEvents();
     }
 
+    public void decayStrafeReversal(long nowNanos, double halfLifeMs) {
+        combat.decayStrafeReversal(nowNanos, halfLifeMs);
+    }
+
     public void resetStrafeReversal() {
         combat.resetStrafeReversal();
     }
@@ -1348,6 +1379,16 @@ public final class UserData {
 
     public void adjustRisk(double delta) {
         score.adjustRisk(delta);
+    }
+
+    public boolean tryScoreBrand() { return score.tryScoreBrand(); }
+    public void grantSessionTrustBonus() { score.grantSessionTrustBonus(); }
+    public double getSessionTrustBonus() { return score.getSessionTrustBonus(); }
+    public void flagCheatBrand(double trustPenalty, double riskPenalty) { score.flagCheatBrand(trustPenalty, riskPenalty); }
+    public void markProfileLoaded() { score.markProfileLoaded(); }
+
+    public void adjustRiskSilent(double delta, double ceiling) {
+        score.adjustRiskSilent(delta, ceiling);
     }
 
     public void applyCleanDecay(long nowMillis, long cleanMillis, double riskPerMinute, double riskFloor, double trustHours) {

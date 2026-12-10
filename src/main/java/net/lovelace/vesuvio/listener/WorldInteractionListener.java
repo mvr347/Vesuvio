@@ -92,6 +92,8 @@ public final class WorldInteractionListener implements Listener {
     private final Map<UUID, net.lovelace.vesuvio.data.RateWindow> towerWindows = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> eatStartTick = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> bowDrawStartTick = new ConcurrentHashMap<>();
+    private final Map<UUID, DecayingEvidence> eatEvidence = new ConcurrentHashMap<>();
+    private final Map<UUID, DecayingEvidence> bowEvidence = new ConcurrentHashMap<>();
 
     public WorldInteractionListener(UserDataManager userDataManager, CheckPipeline pipeline, ConfigManager config) {
         this.userDataManager = userDataManager;
@@ -423,6 +425,8 @@ public final class WorldInteractionListener implements Listener {
         towerWindows.remove(uuid);
         eatStartTick.remove(uuid);
         bowDrawStartTick.remove(uuid);
+        eatEvidence.remove(uuid);
+        bowEvidence.remove(uuid);
     }
 
     /** Drops state of players who are no longer online (see StateJanitor). */
@@ -433,6 +437,8 @@ public final class WorldInteractionListener implements Listener {
         towerWindows.keySet().retainAll(online);
         eatStartTick.keySet().retainAll(online);
         bowDrawStartTick.keySet().retainAll(online);
+        eatEvidence.keySet().retainAll(online);
+        bowEvidence.keySet().retainAll(online);
     }
 
     private boolean hasAdjacentSolidBlock(Block b) {
@@ -783,9 +789,17 @@ public final class WorldInteractionListener implements Listener {
     private static final int MIN_FULL_CHARGE_TICKS = 14; // 700 ms
     private static final float NEAR_FULL_FORCE = 0.95f;
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    /** One use of an item is not a verdict: three fast ones within about a minute are (threshold sits under 3.0, see GCDAim). */
+    private static final double USE_EVIDENCE_THRESHOLD = 2.7;
+    private static final int USE_EVIDENCE_MIN_EVENTS = 3;
+    private static final double USE_EVIDENCE_HALF_LIFE_MS = 60_000.0;
+
+    // Deliberately NOT ignoreCancelled: a click into the air is created with useInteractedBlock=DENY, so isCancelled() is
+    // true for it and the handler would never see the start of eating or drawing a bow. Judge useItemInHand instead.
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onInteract(PlayerInteractEvent event) {
         if (!config.isAnticheatEnabled()) return;
+        if (event.useItemInHand() == org.bukkit.event.Event.Result.DENY) return;
         if (event.getHand() != EquipmentSlot.HAND) return; // avoid double-counting the off-hand event
         Player player = event.getPlayer();
         var action = event.getAction();
@@ -805,6 +819,15 @@ public final class WorldInteractionListener implements Listener {
         }
     }
 
+    /** Use ended without completing (released, switched slot, cancelled): the recorded start no longer belongs to anything. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onStopUsing(io.papermc.paper.event.player.PlayerStopUsingItemEvent event) {
+        UUID uuid = event.getPlayer().getUniqueId();
+        Material type = event.getItem().getType();
+        if (type == Material.BOW) return; // EntityShootBowEvent fires after the stop event and still needs the draw start
+        eatStartTick.remove(uuid);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onItemConsume(PlayerItemConsumeEvent event) {
         if (!config.isAnticheatEnabled()) return;
@@ -820,7 +843,15 @@ public final class WorldInteractionListener implements Listener {
         if (useTicks <= 0) return;
         long elapsedTicks = org.bukkit.Bukkit.getCurrentTick() - startTick;
         long minTicks = (long) Math.floor(useTicks * MIN_EAT_FRACTION);
-        if (elapsedTicks < minTicks) {
+        DecayingEvidence evidence = eatEvidence.computeIfAbsent(player.getUniqueId(), k -> new DecayingEvidence());
+        long now = System.nanoTime();
+        if (elapsedTicks >= minTicks) {
+            evidence.relieve(0.5, now, USE_EVIDENCE_HALF_LIFE_MS);
+            return;
+        }
+        double score = evidence.reward(1.0, now, USE_EVIDENCE_HALF_LIFE_MS);
+        if (score >= USE_EVIDENCE_THRESHOLD && evidence.events() >= USE_EVIDENCE_MIN_EVENTS) {
+            evidence.reset();
             CheckResult result = CheckResult.flag(
                     "FastEat",
                     0.93,
@@ -850,7 +881,15 @@ public final class WorldInteractionListener implements Listener {
         long elapsedTicks = org.bukkit.Bukkit.getCurrentTick() - startTick;
         float force = event.getForce();
 
-        if (force >= NEAR_FULL_FORCE && elapsedTicks < MIN_FULL_CHARGE_TICKS) {
+        DecayingEvidence evidence = bowEvidence.computeIfAbsent(player.getUniqueId(), k -> new DecayingEvidence());
+        long now = System.nanoTime();
+        if (!(force >= NEAR_FULL_FORCE && elapsedTicks < MIN_FULL_CHARGE_TICKS)) {
+            if (force >= NEAR_FULL_FORCE) evidence.relieve(0.5, now, USE_EVIDENCE_HALF_LIFE_MS);
+            return;
+        }
+        double score = evidence.reward(1.0, now, USE_EVIDENCE_HALF_LIFE_MS);
+        if (score >= USE_EVIDENCE_THRESHOLD && evidence.events() >= USE_EVIDENCE_MIN_EVENTS) {
+            evidence.reset();
             CheckResult result = CheckResult.flag(
                     "FastBow",
                     0.90,

@@ -516,6 +516,17 @@ public final class EnvironmentSnapshotService implements org.bukkit.event.Listen
      * mangrove roots cluster around a trunk, misread as a wall between the player and their axe's
      * actual target).
      */
+    /**
+     * Whether this block stops a melee ray: not passable, and not a mangrove root (whose Bukkit flags say "not passable"
+     * although a swing goes through the clutter, see {@link #isGenuinelySolid}). Unlike isGenuinelySolid this does not
+     * require {@code isOccluding()}: a fence, a pane and glass block the hit without being occluding.
+     */
+    public static boolean blocksMeleeRay(org.bukkit.block.Block block) {
+        Material type = block.getType();
+        if (type == Material.MANGROVE_ROOTS || type == Material.MUDDY_MANGROVE_ROOTS) return false;
+        return !block.isPassable();
+    }
+
     public static boolean isGenuinelySolid(org.bukkit.block.Block block) {
         Material type = block.getType();
         if (type == Material.MANGROVE_ROOTS || type == Material.MUDDY_MANGROVE_ROOTS) {

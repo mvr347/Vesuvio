@@ -68,6 +68,16 @@ final class ScoreState {
         if (delta > 0) lastRiskRaiseMillis = System.currentTimeMillis();
     }
 
+    /**
+     * Risk from layers that corroborate but never flag on their own (self-learning, anomaly memory, ensemble). Adds only
+     * while below {@code ceiling} and, unlike {@link #adjustRisk}, does NOT restart the clean-decay clock: a whispering
+     * layer must not be able to keep a player "suspicious" forever or stop the decay from starting.
+     */
+    public synchronized void adjustRiskSilent(double delta, double ceiling) {
+        if (!(delta > 0) || riskIndex >= ceiling) return;
+        this.riskIndex = Math.min(Math.min(100.0, ceiling), this.riskIndex + delta);
+    }
+
     long lastRiskRaiseMillis = System.currentTimeMillis();
 
     long lastCleanDecayMillis = System.currentTimeMillis();
@@ -162,7 +172,7 @@ final class ScoreState {
      * -> smaller required threshold -> easier to flag).
      */
     public double getSensitivityMultiplier() {
-        double trust = getTrustScore();
+        double trust = Math.min(100.0, getTrustScore() + sessionTrustBonus);
         double risk = getRiskIndex();
         double trustFactor = (60.0 - trust) / 60.0; // trust=50 -> +0.17 (slightly harsh), trust=100 -> -0.67 (lenient), trust=0 -> +1.0
         double riskFactor = risk / 100.0;            // risk=10 -> +0.10, risk=100 -> +1.0, risk=0 -> 0.0
@@ -171,6 +181,57 @@ final class ScoreState {
     }
 
     static volatile double sensitivityCap = 1.3;
+
+    /** Largest session-only trust correction a recognized client brand can earn. Never written to the database. */
+    public static final double MAX_SESSION_TRUST_BONUS = 5.0;
+
+    /**
+     * The client brand is an attacker-controlled string, so what it earns is a per-session correction that is not
+     * persisted: it cannot be farmed by relogging (trust and risk are restored from the database on join).
+     */
+    volatile double sessionTrustBonus = 0.0;
+
+    public double getSessionTrustBonus() { return sessionTrustBonus; }
+
+    public void grantSessionTrustBonus() { sessionTrustBonus = MAX_SESSION_TRUST_BONUS; }
+
+    private final java.util.concurrent.atomic.AtomicBoolean brandScored = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** True exactly once per session: the brand is judged once no matter how often (or through which path) it arrives. */
+    public boolean tryScoreBrand() { return brandScored.compareAndSet(false, true); }
+
+    private boolean profileLoaded;
+    private boolean cheatBrandPending;
+    private boolean cheatBrandApplied;
+
+    /**
+     * A known cheat brand was seen. The penalty must land AFTER the persisted trust/risk are restored from the database,
+     * otherwise the asynchronous profile load overwrites it. Applied at most once per session.
+     */
+    public synchronized void flagCheatBrand(double trustPenalty, double riskPenalty) {
+        if (cheatBrandApplied) return;
+        pendingTrustPenalty = trustPenalty;
+        pendingRiskPenalty = riskPenalty;
+        cheatBrandPending = true;
+        applyPendingBrandPenalty();
+    }
+
+    /** Called once the persisted profile (or its absence) is known. */
+    public synchronized void markProfileLoaded() {
+        profileLoaded = true;
+        applyPendingBrandPenalty();
+    }
+
+    private double pendingTrustPenalty;
+    private double pendingRiskPenalty;
+
+    private void applyPendingBrandPenalty() {
+        if (!profileLoaded || !cheatBrandPending || cheatBrandApplied) return;
+        cheatBrandApplied = true;
+        cheatBrandPending = false;
+        adjustTrust(pendingTrustPenalty);
+        adjustRisk(pendingRiskPenalty);
+    }
 
     /** Upper bound of {@link #getSensitivityMultiplier()} (scoring.sensitivity.max-multiplier). */
     public static void setSensitivityCap(double cap) {

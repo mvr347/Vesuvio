@@ -23,6 +23,8 @@ public final class EnsembleScorer {
     private EnsembleScorer() {}
 
     /**
+     * @param selfLearnProbability {@code null} when the self-learning layer is off or not yet trained enough to speak
+     * @param temporalConfidence   {@code null} when the temporal-consistency layer is off
      * @param onnxProbability the ONNX layer's probability for the evaluation being scored, or
      *                        {@code null} when that layer produced nothing usable for it - the
      *                        model is disabled, inference was throttled, or the only available
@@ -34,9 +36,9 @@ public final class EnsembleScorer {
     public record Inputs(
             double statisticalConfidence,
             Double onnxProbability,
-            double selfLearnProbability,
+            Double selfLearnProbability,
             float anomalyRepeatScore,
-            double temporalConfidence
+            Double temporalConfidence
     ) {}
 
     /** Weighted mean of the (already 0..1-ish) per-layer signals that are present, clamped to [0, 1]. */
@@ -44,11 +46,18 @@ public final class EnsembleScorer {
         if (in == null || config == null) return 0.0;
         double weighted =
                 config.getEnsembleWeightStatistical() * in.statisticalConfidence()
-                        + config.getEnsembleWeightSelfLearn() * in.selfLearnProbability()
-                        + config.getEnsembleWeightAnomaly() * in.anomalyRepeatScore()
-                        + config.getEnsembleWeightTemporal() * in.temporalConfidence();
-        double totalWeight = config.getEnsembleWeightStatistical() + config.getEnsembleWeightSelfLearn()
-                + config.getEnsembleWeightAnomaly() + config.getEnsembleWeightTemporal();
+                        + config.getEnsembleWeightAnomaly() * in.anomalyRepeatScore();
+        double totalWeight = config.getEnsembleWeightStatistical() + config.getEnsembleWeightAnomaly();
+
+        // Same rule as ONNX: a layer that did not run (disabled, undertrained) is dropped together with its weight.
+        if (in.selfLearnProbability() != null) {
+            weighted += config.getEnsembleWeightSelfLearn() * in.selfLearnProbability();
+            totalWeight += config.getEnsembleWeightSelfLearn();
+        }
+        if (in.temporalConfidence() != null) {
+            weighted += config.getEnsembleWeightTemporal() * in.temporalConfidence();
+            totalWeight += config.getEnsembleWeightTemporal();
+        }
 
         if (in.onnxProbability() != null) {
             weighted += config.getEnsembleWeightOnnx() * in.onnxProbability();

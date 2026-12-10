@@ -5,7 +5,8 @@ import org.bukkit.entity.Player;
 
 /** Immutable state belonging to ONE attack, never shared with the next target/rotation. */
 public record AttackSnapshot(boolean positionKnown, double x, double y, double z,
-                             boolean rotationKnown, float yaw, float pitch, long receivedNanos) {
+                             boolean rotationKnown, float yaw, float pitch, long receivedNanos,
+                             boolean moveKnown, double moveDx, double moveDz, boolean clientSprinting) {
     /** Called only on the server thread, after checking for teleport/respawn transitions. */
     public Location eyeLocation(Player player) {
         Location eye = player.getEyeLocation();

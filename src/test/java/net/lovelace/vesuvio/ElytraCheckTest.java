@@ -60,7 +60,8 @@ class ElytraCheckTest {
         boolean flagged = false;
         // +0.1 b/tick net climb, low horizontal speed - well past the window's climb tolerance
         // once accumulated over the 3-second window, with no firework ever used.
-        for (int i = 0; i < 80 && !flagged; i++) {
+        // Two unexplained 3 s windows are needed: one window alone is not a verdict.
+        for (int i = 0; i < 200 && !flagged; i++) {
             now += TICK_MS;
             CheckResult result = check.check(data, 0.1, 0.1, 0.1, now);
             if (result.isFlag()) {
@@ -150,6 +151,64 @@ class ElytraCheckTest {
 
     private static net.lovelace.vesuvio.engine.EnvironmentSnapshot ground() {
         return TestSnapshots.builder().build();
+    }
+
+    @Test
+    void elytraOneUnexplainedClimbWindowIsNotAVerdict() {
+        ElytraCheck check = new ElytraCheck();
+        UserData data = new UserData(UUID.randomUUID(), "OneBadWindow");
+        data.setEnvironment(gliding());
+        long now = 0L;
+        // About 4.5 s: one full climb window is judged, the second is not finished yet.
+        for (int i = 0; i < 90; i++) {
+            now += TICK_MS;
+            assertFalse(check.check(data, 0.1, 0.1, 0.1, now).isFlag(), "a single bad window must not flag (tick " + i + ")");
+        }
+    }
+
+    @Test
+    void elytraBoostAtTheStartOfTheWindowExcusesTheWholeWindow() {
+        ElytraCheck check = new ElytraCheck();
+        UserData data = new UserData(UUID.randomUUID(), "EarlyRocket");
+        data.setEnvironment(gliding());
+        long now = 0L;
+        // The rocket is used in the first tick of a window; by the time the window is judged it is 3 s old.
+        // Judging "was there a boost in the last 2 s" would flag every such climb.
+        for (int i = 0; i < 400; i++) {
+            now += TICK_MS;
+            if (i % 60 == 1) data.recordElytraBoost(now);
+            assertFalse(check.check(data, 0.1, 0.1, 0.1, now).isFlag(), "rocket-assisted climb flagged at tick " + i);
+        }
+    }
+
+    @Test
+    void elytraExternalImpulseInsideTheWindowExcusesTheClimb() {
+        ElytraCheck check = new ElytraCheck();
+        UserData data = new UserData(UUID.randomUUID(), "WindCharge");
+        data.setEnvironment(gliding());
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 400; i++) {
+            now += TICK_MS;
+            if (i % 60 == 1) data.recordVelocity(now); // an impulse inside (or just before) each judged window
+            assertFalse(check.check(data, 0.1, 0.1, 0.1, now).isFlag(), "impulse-assisted climb flagged at tick " + i);
+        }
+    }
+
+    @Test
+    void elytraImpulseFarOlderThanTheWindowDoesNotExcuseTheClimb() {
+        ElytraCheck check = new ElytraCheck();
+        UserData data = new UserData(UUID.randomUUID(), "OldImpulse");
+        data.setEnvironment(gliding());
+        long wall = System.currentTimeMillis();
+        data.recordVelocity(wall);
+        // The check windows run an hour later than the impulse: a stale impulse must not excuse an unboosted climb.
+        long now = wall + 3_600_000L;
+        boolean flagged = false;
+        for (int i = 0; i < 200 && !flagged; i++) {
+            now += TICK_MS;
+            flagged = check.check(data, 0.1, 0.1, 0.1, now).isFlag();
+        }
+        assertTrue(flagged, "an impulse an hour old must not excuse a sustained unboosted climb");
     }
 
     private static net.lovelace.vesuvio.engine.EnvironmentSnapshot gliding() {

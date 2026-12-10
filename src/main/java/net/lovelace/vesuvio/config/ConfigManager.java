@@ -425,6 +425,10 @@ public final class ConfigManager {
         return config.getDouble("mechanics.lag-compensation.min-tps", 18.0);
     }
 
+    public long getSpikeCooldownMs() {
+        return config.getLong("mechanics.lag-compensation.spike-cooldown-ms", 2000L);
+    }
+
     public int getMaxPingSpikeMs() {
         return config.getInt("mechanics.lag-compensation.max-ping-spike-ms", 120);
     }
@@ -883,6 +887,10 @@ public final class ConfigManager {
         return config.getInt("mechanics.combat.strafe-reversal.min-events", 8);
     }
 
+    public double getStrafeReversalHalfLifeMs() {
+        return config.getDouble("mechanics.combat.strafe-reversal.half-life-ms", 60_000.0);
+    }
+
     public double getStrafeReversalFlagScore() {
         return config.getDouble("mechanics.combat.strafe-reversal.flag-score", 6.0);
     }
@@ -1048,6 +1056,7 @@ public final class ConfigManager {
     public double getRiskFloor() { return config.getDouble("scoring.risk.floor", 10.0); }
     public double getTrustDecayCleanHours() { return config.getDouble("scoring.trust.decay-clean-hours", 1.5); }
     public double getSensitivityMaxMultiplier() { return config.getDouble("scoring.sensitivity.max-multiplier", 1.3); }
+    public double getSilentRiskCeiling() { return config.getDouble("scoring.risk.silent-ceiling", 35.0); }
     public long getStatisticalReflagIntervalMs() { return config.getLong("layers.statistical.reflag-interval-ms", 4000L); }
 
     public double getVlDecayAmount() {

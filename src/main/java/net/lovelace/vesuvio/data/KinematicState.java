@@ -188,6 +188,9 @@ final class KinematicState {
 
     public void recordVelocity() { this.lastVelocityMillis = System.currentTimeMillis(); }
 
+    /** Same, with an explicit clock (tests; the check windows are judged on the caller-supplied time). */
+    public void recordVelocity(long nowMillis) { this.lastVelocityMillis = nowMillis; }
+
     public boolean hasRecentVelocity() { return (System.currentTimeMillis() - lastVelocityMillis) < 1200L; }
 
     // Vertical velocity of the previous air tick, used by FlyCheck to detect gravity that
@@ -586,6 +589,29 @@ final class KinematicState {
 
     public void recordElytraBoost() { this.lastElytraBoostMillis = System.currentTimeMillis(); }
 
+    /** Clock-injectable form, for tests that drive the elytra check with a synthetic clock. */
+    public void recordElytraBoost(long nowMillis) { this.lastElytraBoostMillis = nowMillis; }
+
+    /**
+     * True when a rocket was used at or after {@code sinceMillis}. Asks "was there a boost INSIDE the window", not
+     * "was there one recently": a boost at the start of a multi-second window is already 3 s old when the window ends.
+     * Zero means "never", so a synthetic clock starting near zero cannot read as boosted.
+     */
+    public boolean hasElytraBoostSince(long sinceMillis) {
+        long last = lastElytraBoostMillis;
+        return last != 0L && last >= sinceMillis;
+    }
+
+    /** True when an external impulse (knockback, wind charge, riptide, lunge, piston) landed at or after {@code sinceMillis}. */
+    public boolean hasVelocitySince(long sinceMillis) {
+        long last = lastVelocityMillis;
+        return last != 0L && last >= sinceMillis;
+    }
+
+    final DecayingEvidence elytraClimbEvidence = new DecayingEvidence();
+
+    public DecayingEvidence getElytraClimbEvidence() { return elytraClimbEvidence; }
+
     public boolean hasRecentElytraBoost() { return (System.currentTimeMillis() - lastElytraBoostMillis) < 2000L; }
 
     public long getElytraWindowStartMillis() { return elytraWindowStartMillis; }
@@ -796,6 +822,7 @@ final class KinematicState {
         resetPhaseTicks();
         resetPhaseEntry();
         stepEvidence.reset();
+        elytraClimbEvidence.reset();
     }
 
     volatile long movementResetNanos;
@@ -884,6 +911,17 @@ final class KinematicState {
         }
 
         if (hasPosition) {
+            long nowNanos = System.nanoTime();
+            if (hasReportedPosition && reportedMoveNanos != 0L) {
+                // Per-tick movement between two consecutive position packets, captured here in packet order: a check that
+                // runs a tick later must not read the live position, which can already include later packets.
+                long dtMs = (nowNanos - reportedMoveNanos) / 1_000_000L;
+                int ticks = (int) Math.max(1L, Math.min(10L, Math.round(dtMs / 50.0)));
+                reportedMoveDx = (x - reportedX) / ticks;
+                reportedMoveDz = (z - reportedZ) / ticks;
+                reportedMoveKnownNanos = nowNanos;
+            }
+            reportedMoveNanos = nowNanos;
             hasReportedPosition = true;
             if (Math.abs(x - reportedX) > REPORTED_POSITION_EPSILON
                     || Math.abs(y - reportedY) > REPORTED_POSITION_EPSILON
@@ -909,6 +947,23 @@ final class KinematicState {
         }
 
         return changed;
+    }
+
+    // Movement between the last two position packets as the client reported them (written on the netty thread).
+    private double reportedMoveDx, reportedMoveDz;
+    private long reportedMoveNanos, reportedMoveKnownNanos;
+
+    /** The client's own sprint flag, from ENTITY_ACTION in packet order. The server's isSprinting() is reset by knockback hits. */
+    volatile boolean clientSprinting;
+
+    public void setClientSprinting(boolean sprinting) { this.clientSprinting = sprinting; }
+
+    public boolean isClientSprinting() { return clientSprinting; }
+
+    /** Per-tick movement delta if the last two position packets are recent enough to describe the current motion. */
+    synchronized double[] recentReportedMove(long nowNanos, long maxAgeNanos) {
+        if (reportedMoveKnownNanos == 0L || nowNanos - reportedMoveKnownNanos > maxAgeNanos) return null;
+        return new double[]{reportedMoveDx, reportedMoveDz};
     }
 
     volatile double predictedPreviousX, predictedPreviousZ;
@@ -1010,6 +1065,11 @@ final class KinematicState {
         hasLastPosition = false;
         hasReportedState = false;
         hasReportedPosition = false;
+        reportedMoveNanos = 0L;
+        reportedMoveKnownNanos = 0L;
+        // Death/respawn and a dimension change give the client a fresh LocalPlayer with sprint off and it sends no STOP_SPRINTING;
+        // a stale 'true' would judge a walking, backing-away player as sprinting. Blind until the next toggle is the safe side.
+        clientSprinting = false;
         lastDeltaY = 0;
         lastDeltaXZ = 0;
         airTicks = 0;

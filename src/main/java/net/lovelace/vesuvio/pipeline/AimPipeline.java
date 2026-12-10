@@ -21,6 +21,8 @@ import net.lovelace.vesuvio.packet.AimPacketListener;
 
 /** Rotation detection: snap-back, pitch bounds, GCD, statistical, ONNX and self-learning layers. Extracted from CheckPipeline unchanged; the facade keeps the public API. */
 final class AimPipeline {
+    private static final net.lovelace.vesuvio.packet.PacketWarnings ML_WARNINGS = new net.lovelace.vesuvio.packet.PacketWarnings();
+
 
     private final ConfigManager config;
     private final MLManager mlManager;
@@ -126,6 +128,9 @@ final class AimPipeline {
                                 mlResult.details());
                         reporter.reportWindowed(player, data, res, mlResult.vl() * config.getOnnxWeight(), mlResult.probability() * 10.0);
                     }
+                }).exceptionally(ex -> {
+                    ML_WARNINGS.warn("AimML: сбой инференса или обработки результата", ex);
+                    return null;
                 });
             }
         }
@@ -154,7 +159,7 @@ final class AimPipeline {
                             slDetails);
                     reporter.reportWindowed(player, data, slResult, 1.6 * config.getSelfLearningWeight(), aimSelfLearnProb * 9.0);
                 } else if (aimSelfLearnProb >= config.getOnlineClassifierSilentRiskThreshold()) {
-                    data.adjustRisk((aimSelfLearnProb - config.getOnlineClassifierSilentRiskThreshold()) * 12.0);
+                    reporter.contributeRisk(data, "AimSelfLearn", (aimSelfLearnProb - config.getOnlineClassifierSilentRiskThreshold()) * 12.0);
                 }
             }
         }

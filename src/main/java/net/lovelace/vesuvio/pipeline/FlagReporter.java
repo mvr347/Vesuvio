@@ -66,6 +66,19 @@ public final class FlagReporter {
         return true;
     }
 
+    /**
+     * Alert-free risk from a corroborating layer. Same gates as a flag: kill switch, teleport grace, the source check's
+     * punishments.excluded-checks entry, and at most one contribution per source per reflag interval. Bounded by
+     * scoring.risk.silent-ceiling and never restarts the clean decay (see ScoreState#adjustRiskSilent). Before this the
+     * layers raised risk on every packet, ignored exclusions and kept the decay from ever starting.
+     */
+    public void contributeRisk(UserData data, String sourceCheck, double delta) {
+        if (!(delta > 0) || !config.isAnticheatEnabled() || data.hasRecentTeleport()) return;
+        if (config.isExcludedFromPunishment(sourceCheck)) return;
+        if (!data.tryReflag("risk:" + sourceCheck, System.currentTimeMillis(), config.getStatisticalReflagIntervalMs())) return;
+        data.adjustRiskSilent(delta, config.getSilentRiskCeiling());
+    }
+
     public void handleFlag(Player player, UserData data, CheckResult result) {
         boolean disabled = !config.isAnticheatEnabled();
         boolean teleportGrace = data.hasRecentTeleport();

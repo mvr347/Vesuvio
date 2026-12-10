@@ -635,7 +635,22 @@ final class CombatState {
      */
     double strafeReversalScore = 0.0;
 
-    int strafeReversalEvents = 0;
+    double strafeReversalEvents = 0.0;
+
+    private long strafeDecayNanos = 0L;
+
+    /**
+     * Exponential decay of the accumulator by elapsed time. Without it the score and the event count only changed on
+     * reversals, so coincidences from a fight twenty minutes ago still counted towards a verdict now: a streak with a long tail.
+     */
+    public synchronized void decayStrafeReversal(long nowNanos, double halfLifeMs) {
+        if (strafeDecayNanos != 0L && halfLifeMs > 0 && nowNanos > strafeDecayNanos) {
+            double factor = Math.pow(0.5, (nowNanos - strafeDecayNanos) / 1_000_000.0 / halfLifeMs);
+            strafeReversalScore *= factor;
+            strafeReversalEvents *= factor;
+        }
+        strafeDecayNanos = nowNanos;
+    }
 
     volatile long lastStrafeReversalAnalyzedNanos = 0L;
 
@@ -645,13 +660,13 @@ final class CombatState {
         this.strafeReversalScore = Math.max(0.0, this.strafeReversalScore + delta);
     }
 
-    public synchronized int getStrafeReversalEvents() { return strafeReversalEvents; }
+    public synchronized int getStrafeReversalEvents() { return (int) Math.round(strafeReversalEvents); }
 
-    public synchronized void incrementStrafeReversalEvents() { this.strafeReversalEvents++; }
+    public synchronized void incrementStrafeReversalEvents() { this.strafeReversalEvents += 1.0; }
 
     public synchronized void resetStrafeReversal() {
         this.strafeReversalScore = 0.0;
-        this.strafeReversalEvents = 0;
+        this.strafeReversalEvents = 0.0;
     }
 
     public long getLastStrafeReversalAnalyzedNanos() { return lastStrafeReversalAnalyzedNanos; }

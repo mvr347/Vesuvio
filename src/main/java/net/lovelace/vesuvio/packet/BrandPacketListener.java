@@ -71,14 +71,15 @@ public final class BrandPacketListener extends PacketListenerAbstract {
         userData.setClientBrand(brand);
 
         if (!config.isBrandCheckEnabled()) return;
+        // The brand is attacker-controlled: it is context, never proof of honesty, and is judged once per session.
+        if (!userData.tryScoreBrand()) return;
 
         String lower = brand.toLowerCase();
 
         // Check against known cheat brands
         for (String suspicious : config.getSuspiciousBrands()) {
             if (lower.contains(suspicious.toLowerCase())) {
-                userData.adjustTrust(-40.0);
-                userData.adjustRisk(35.0);
+                userData.flagCheatBrand(-40.0, 35.0);
                 LOGGER.warning(String.format("[Vesuvio] Подозрительный клиент «%s» у игрока %s (доверие: %.0f, риск: %.0f)",
                         brand, player.getName(), userData.getTrustScore(), userData.getRiskIndex()));
                 return;
@@ -87,8 +88,7 @@ public final class BrandPacketListener extends PacketListenerAbstract {
 
         // Beneficial trust adjustment for recognized legitimate clients
         if (lower.contains("lunar") || lower.contains("badlion") || lower.contains("feather")) {
-            userData.adjustTrust(5.0);
-            userData.adjustRisk(-5.0);
+            userData.grantSessionTrustBonus();
         }
     }
 
