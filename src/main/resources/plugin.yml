@@ -1,7 +1,7 @@
 name: Vesuvio
 version: '26.3'
 main: net.lovelace.vesuvio.Vesuvio
-api-version: '1.21'
+api-version: '26.3'
 author: Lovelace
 description: Гибридный трёхуровневый античит для Paper/Purpur 1.21.11 / 26.3
 softdepend:
