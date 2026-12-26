@@ -15,7 +15,8 @@
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <paper.version>26.3.build.200-stable</paper.version>
-        <packetevents.version>2.15.1</packetevents.version>
+        <!-- 2.15.1 stops at protocol 778; 26.4.1 (779) is only in this snapshot. Go back to a release once 2.15.2 is out. -->
+        <packetevents.version>2.15.2-20261224.100223-14</packetevents.version>
         <onnxruntime.version>1.20.0</onnxruntime.version>
         <hikaricp.version>5.1.0</hikaricp.version>
         <sqlite.version>3.47.1.0</sqlite.version>
@@ -34,6 +35,10 @@
         <repository>
             <id>codemc-releases</id>
             <url>https://repo.codemc.io/repository/maven-releases/</url>
+        </repository>
+        <repository>
+            <id>codemc-snapshots</id>
+            <url>https://repo.codemc.io/repository/maven-snapshots/</url>
         </repository>
         <!-- Sonatype OSS -->
         <repository>
