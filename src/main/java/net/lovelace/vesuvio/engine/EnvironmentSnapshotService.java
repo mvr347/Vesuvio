@@ -271,8 +271,22 @@ public final class EnvironmentSnapshotService implements org.bukkit.event.Listen
 
         BlockCache blocks = blockCache(player, loc);
 
-        PotionEffect speed = player.getPotionEffect(PotionEffectType.SPEED);
-        int speedAmplifier = speed != null ? speed.getAmplifier() : -1;
+        // One read of the effect list per pass: on some cores every get/hasPotionEffect call rebuilds the player's data.
+        int speedAmplifier = -1;
+        boolean levitationNow = false;
+        boolean slowFallingNow = false;
+        boolean jumpBoostNow = false;
+        boolean blindness = false;
+        boolean dolphinsGrace = false;
+        for (PotionEffect effect : player.getActivePotionEffects()) {
+            PotionEffectType type = effect.getType();
+            if (PotionEffectType.SPEED.equals(type)) speedAmplifier = effect.getAmplifier();
+            else if (PotionEffectType.LEVITATION.equals(type)) levitationNow = true;
+            else if (PotionEffectType.SLOW_FALLING.equals(type)) slowFallingNow = true;
+            else if (PotionEffectType.JUMP_BOOST.equals(type)) jumpBoostNow = true;
+            else if (PotionEffectType.BLINDNESS.equals(type)) blindness = true;
+            else if (PotionEffectType.DOLPHINS_GRACE.equals(type)) dolphinsGrace = true;
+        }
 
         int depthStrider = 0;
         int soulSpeed = 0;
@@ -318,9 +332,9 @@ public final class EnvironmentSnapshotService implements org.bukkit.event.Listen
 
         Sticky st = sticky.computeIfAbsent(player.getUniqueId(), id -> new Sticky());
         long nowMillis = System.currentTimeMillis();
-        boolean levitation = st.levitation.update(tick, player.hasPotionEffect(PotionEffectType.LEVITATION));
-        boolean slowFalling = st.slowFalling.update(tick, player.hasPotionEffect(PotionEffectType.SLOW_FALLING));
-        boolean jumpBoost = st.jumpBoost.update(tick, player.hasPotionEffect(PotionEffectType.JUMP_BOOST));
+        boolean levitation = st.levitation.update(tick, levitationNow);
+        boolean slowFalling = st.slowFalling.update(tick, slowFallingNow);
+        boolean jumpBoost = st.jumpBoost.update(tick, jumpBoostNow);
         // The effect is already gone on the server but the client has not learned that yet: judge it by the best it had.
         movementSpeed = st.speed.max(tick, movementSpeed);
         jumpStrength = st.jump.max(tick, jumpStrength);
@@ -371,8 +385,8 @@ public final class EnvironmentSnapshotService implements org.bukkit.event.Listen
                 levitation,
                 slowFalling,
                 jumpBoost,
-                player.hasPotionEffect(PotionEffectType.BLINDNESS),
-                player.hasPotionEffect(PotionEffectType.DOLPHINS_GRACE),
+                blindness,
+                dolphinsGrace,
                 speedAmplifier,
                 depthStrider,
                 soulSpeed,
