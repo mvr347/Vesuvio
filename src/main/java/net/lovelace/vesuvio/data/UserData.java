@@ -24,6 +24,8 @@ public final class UserData {
     private final UUID uuid;
 
     private volatile String username;
+    /** Captured on the main thread once per tick: packet checks must not read it from the entity. */
+    private volatile boolean invulnerable;
 
     // Client Brand (e.g. vanilla, fabric, lunar, or cheat signature)
     private volatile String clientBrand = "unknown";
@@ -1446,4 +1448,8 @@ public final class UserData {
     public boolean tryPunishment(long now) {
         return score.tryPunishment(now);
     }
+
+    public boolean isInvulnerable() { return invulnerable; }
+
+    public void setInvulnerable(boolean value) { this.invulnerable = value; }
 }

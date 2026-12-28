@@ -80,7 +80,7 @@ final class AttackPipeline {
         // (reach, angle, crit timing) isn't meaningful there and shouldn't punish it. Concretely
         // reported case: finishing off a player mid-revive (temporarily invulnerable, position
         // still settling) false-flagged the finisher for Reach/Angle.
-        if (player.isInvulnerable()) {
+        if (data.isInvulnerable()) {
             return;
         }
 

@@ -98,7 +98,7 @@ final class MovementPipeline {
         // ends: transactions keep flowing throughout regardless (TransactionManager ticks every
         // online player unconditionally), so a stale timestamp here really would look exactly like
         // a textbook blink.
-        if (player.isInvulnerable()) {
+        if (data.isInvulnerable()) {
             data.resetKinematicState();
             data.resetTimerBalance();
             data.setLastAnyMovementNanos(packetReceiptNanos);

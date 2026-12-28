@@ -80,6 +80,7 @@ public final class EnvironmentSnapshotService implements org.bukkit.event.Listen
                 UserData data = userDataManager.get(player.getUniqueId());
                 if (data == null) continue;
                 if (mechanics != null) mechanics.capture(player, data);
+                data.setInvulnerable(player.isInvulnerable());
                 EnvironmentSnapshot env = capture(player);
                 data.setEnvironment(env);
                 if (detectionEnabled && data.isPhysicsObserved()) {
